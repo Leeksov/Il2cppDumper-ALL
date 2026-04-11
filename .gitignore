@@ -361,3 +361,17 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# COPS fork — proprietary game files (do NOT commit)
+UnityFramework
+UnityFramework.id*
+UnityFramework.nam
+UnityFramework.til
+global-metadata.dat
+
+# Built artifacts (binaries are distributed via GitHub Releases, not git)
+dist/
+Il2CppDumper-for-COPS/
+
+# Local memory / scratch
+transcode_metadata.py

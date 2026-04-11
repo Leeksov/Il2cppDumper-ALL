@@ -94,7 +94,17 @@ namespace Il2CppDumper
             {
                 try
                 {
-                    if (Init(il2cppPath, metadataPath, out var metadata, out var il2Cpp))
+                    // Detect obfuscated metadata (negative version field, e.g. UnityFramework
+                    // / Unity 6 with custom obfuscator). Standard Metadata reader would throw,
+                    // so transcode to standard format on the fly.
+                    var metaBytes = File.ReadAllBytes(metadataPath);
+                    if (MetadataObfuscated.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected obfuscated metadata. Transcoding to standard format...");
+                        metaBytes = MetadataObfuscated.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    if (Init(il2cppPath, metaBytes, out var metadata, out var il2Cpp))
                     {
                         Dump(metadata, il2Cpp, outputDir);
                     }
@@ -107,7 +117,8 @@ namespace Il2CppDumper
             if (config.RequireAnyKey)
             {
                 Console.WriteLine("Press any key to exit...");
-                Console.ReadKey(true);
+                try { Console.ReadKey(true); }
+                catch (InvalidOperationException) { /* stdin redirected — just exit */ }
             }
         }
 
@@ -116,10 +127,9 @@ namespace Il2CppDumper
             Console.WriteLine($"usage: {AppDomain.CurrentDomain.FriendlyName} <executable-file> <global-metadata> <output-directory>");
         }
 
-        private static bool Init(string il2cppPath, string metadataPath, out Metadata metadata, out Il2Cpp il2Cpp)
+        private static bool Init(string il2cppPath, byte[] metadataBytes, out Metadata metadata, out Il2Cpp il2Cpp)
         {
             Console.WriteLine("Initializing metadata...");
-            var metadataBytes = File.ReadAllBytes(metadataPath);
             metadata = new Metadata(new MemoryStream(metadataBytes));
             Console.WriteLine($"Metadata Version: {metadata.Version}");
 
@@ -256,20 +266,41 @@ namespace Il2CppDumper
             Console.WriteLine("Dumping...");
             var executor = new Il2CppExecutor(metadata, il2Cpp);
             var decompiler = new Il2CppDecompiler(executor);
-            decompiler.Decompile(config, outputDir);
-            Console.WriteLine("Done!");
+            try
+            {
+                decompiler.Decompile(config, outputDir);
+                Console.WriteLine("Done!");
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine($"WARN: dump.cs partial — {e.GetType().Name}: {e.Message}");
+            }
             if (config.GenerateStruct)
             {
                 Console.WriteLine("Generate struct...");
-                var scriptGenerator = new StructGenerator(executor);
-                scriptGenerator.WriteScript(outputDir);
-                Console.WriteLine("Done!");
+                try
+                {
+                    var scriptGenerator = new StructGenerator(executor);
+                    scriptGenerator.WriteScript(outputDir);
+                    Console.WriteLine("Done!");
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"WARN: struct generation skipped — {e.GetType().Name}: {e.Message}");
+                }
             }
             if (config.GenerateDummyDll)
             {
                 Console.WriteLine("Generate dummy dll...");
-                DummyAssemblyExporter.Export(executor, outputDir, config.DummyDllAddToken);
-                Console.WriteLine("Done!");
+                try
+                {
+                    DummyAssemblyExporter.Export(executor, outputDir, config.DummyDllAddToken);
+                    Console.WriteLine("Done!");
+                }
+                catch (Exception e)
+                {
+                    Console.WriteLine($"WARN: dummy dll generation skipped — {e.GetType().Name}: {e.Message}");
+                }
             }
         }
     }
