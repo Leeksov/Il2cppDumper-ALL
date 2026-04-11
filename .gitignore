@@ -375,3 +375,6 @@ Il2CppDumper-for-COPS/
 
 # Local memory / scratch
 transcode_metadata.py
+# Reference forks (read-only)
+Il2CppDumperCOD/
+Il2CppDumper-Free-Fire/

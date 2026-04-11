@@ -1,23 +1,33 @@
-# Il2CppDumper — COPS 1.60.7 fork
+# Il2CppDumper — COPS 1.60.7 / CoD Mobile fork
 
-> ⚠️ **This fork is built specifically for Critical Ops (COPS) version 1.60.7.**
+> ⚠️ **This fork supports two obfuscated metadata formats out of the box.**
 >
-> The game ships an obfuscated `global-metadata.dat` (Unity 6, metadata v31) with a custom triple-format header and compacted struct sizes that the upstream Il2CppDumper cannot read. This fork detects the obfuscation, transcodes the metadata into a standard Unity v31 layout in memory, and then runs the normal dumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling.
+> | Game | Unity / metadata | Format |
+> |---|---|---|
+> | **Critical Ops 1.60.7** | Unity 6, v31 | Negative version + 31 `(offset, size, count)` triples + compacted structs |
+> | **CoD Mobile** (Garena/Activision) | Unity 2018, v23 | Standard header + hand-packed compacted structs (`int → short`/`ushort`) |
 >
-> Tested only on COPS 1.60.7 (`UnityFramework` Mach-O, `global-metadata.dat`, 14 MB). Other Unity 6 games using a different obfuscator will not be picked up automatically.
+> The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
+>
+> The Mach-O loader also handles `LC_DYLD_CHAINED_FIXUPS`, which is required for newer iOS binaries that ship with chained pointer rebases instead of classic relocations (CoD Mobile is one of them).
 >
 > Pre-built single-file binaries: see `dist/` (`Il2CppDumper-osx-arm64.zip`, `Il2CppDumper-osx-x64.zip`, `Il2CppDumper-win-x64.zip`).
 >
-> ### What works on COPS 1.60.7
+> ### COPS 1.60.7 — verified
 > - Detection: negative metadata version (`-30` → recovered as v31)
 > - Header parse: 31 `(offset, size, count)` triples
-> - All major sections decoded: typeDefinitions (76 → 88 bytes), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
-> - Output: ~665 K-line `dump.cs` with 121 K method RVAs, 137 dummy DLLs (Firebase, GoogleMobileAds, UnityEngine.*, …)
+> - Sections decoded: typeDefinitions (76 → 88 bytes), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
+> - Output: ~665 K-line `dump.cs` with **121 841 method RVAs**, **137 dummy DLLs** (Firebase, GoogleMobileAds, UnityEngine.*, …)
+>
+> ### CoD Mobile — supported but unverified
+> - Detection: `version == 23` AND assemblies/images sections divide cleanly by COD compact strides (70 / 20 bytes), AND the implied counts disagree with the standard v23 layout
+> - Sections expanded: typeDefinitions (80 → 104), methods (42 → 56), assemblies (70 → 72), images (20 → 24, +token=0), parameters/fields (10 → 12/16, +token), properties (12 → 24), events (16 → 28), genericContainers (12 → 16, field reorder), genericParameters (14 → 16, owner/name swap), fieldRefs (6 → 8), customAttributeTypeRange (4 → 8), metadataUsageList (6 → 8)
+> - I don't have a CoD Mobile sample on hand to verify end-to-end. Logic is ported from the [`Il2CppDumperCOD` reference fork](https://github.com/itstoshi/Il2CppDumperCOD) — if you hit issues, file an issue with the offending `global-metadata.dat`.
 >
 > ### Known limitations
-> - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) is auto-skipped — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.
-> - Image `customAttributeCount` is set to 0 (best-guess), so `DumpAttribute: true` may produce wrong attribute info.
-> - Class names like `O709F50F0B` are an *additional* symbol-scrambling layer applied by the game and **cannot** be reversed from metadata alone — that obfuscation lives in the strings section itself.
+> - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) auto-skips on COPS — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.
+> - Image `customAttributeCount` on COPS is set to `0` (best-guess), so `DumpAttribute: true` may produce wrong attribute info.
+> - Class names like `O709F50F0B` are an *additional* symbol-scrambling layer applied by the game itself and **cannot** be reversed from metadata alone — that obfuscation lives in the strings section.
 >
 > ---
 

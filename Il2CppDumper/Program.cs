@@ -94,14 +94,21 @@ namespace Il2CppDumper
             {
                 try
                 {
-                    // Detect obfuscated metadata (negative version field, e.g. UnityFramework
-                    // / Unity 6 with custom obfuscator). Standard Metadata reader would throw,
-                    // so transcode to standard format on the fly.
+                    // Detect obfuscated metadata. Two known formats:
+                    //  - COPS / Unity 6: negative version, 31 (offset, size, count) triples
+                    //  - CoD Mobile / Unity 2018 v23: standard header but compacted struct sizes
+                    // Both transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
                     if (MetadataObfuscated.IsObfuscated(metaBytes))
                     {
-                        Console.WriteLine("Detected obfuscated metadata. Transcoding to standard format...");
+                        Console.WriteLine("Detected obfuscated metadata (COPS / Unity 6 triple-header). Transcoding to standard v31...");
                         metaBytes = MetadataObfuscated.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    else if (MetadataObfuscatedCOD.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected obfuscated metadata (CoD Mobile / compact v23). Transcoding to standard v23...");
+                        metaBytes = MetadataObfuscatedCOD.Transcode(metaBytes);
                         Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
                     if (Init(il2cppPath, metaBytes, out var metadata, out var il2Cpp))

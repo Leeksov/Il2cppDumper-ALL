@@ -13,12 +13,17 @@ namespace Il2CppDumper
         private static readonly byte[] FeatureBytes2 = { 0x3, 0x0, 0x80, 0x52 };//MOV W3, #0
         private readonly List<MachoSection64Bit> sections = new();
         private readonly ulong vmaddr;
+        private bool hasChainedFixups;
 
         public Macho64(Stream stream) : base(stream)
         {
             Position += 16; //skip magic, cputype, cpusubtype, filetype
             var ncmds = ReadUInt32();
             Position += 12; //skip sizeofcmds, flags, reserved
+
+            var chainedFixupsOffset = 0u;
+            var chainedFixupsSize = 0u;
+
             for (var i = 0; i < ncmds; i++)
             {
                 var pos = Position;
@@ -61,8 +66,107 @@ namespace Il2CppDumper
                             Console.WriteLine("ERROR: This Mach-O executable is encrypted and cannot be processed.");
                         }
                         break;
+                    case 0x80000034: //LC_DYLD_CHAINED_FIXUPS
+                        chainedFixupsOffset = ReadUInt32();
+                        chainedFixupsSize = ReadUInt32();
+                        break;
                 }
                 Position = pos + cmdsize;//skip
+            }
+
+            if (chainedFixupsOffset != 0)
+            {
+                ResolveChainedFixups(chainedFixupsOffset);
+            }
+        }
+
+        // LC_DYLD_CHAINED_FIXUPS handling — needed for newer iOS binaries (e.g. CoD Mobile)
+        // that use chained pointer rebases instead of classic relocations. We walk the dyld
+        // chained fixups info, find each rebase chain, and patch the embedded pointers in
+        // memory so the standard MapVATR/Search code can read absolute pointers normally.
+        private void ResolveChainedFixups(uint dataoff)
+        {
+            Position = dataoff;
+            ReadUInt32(); // fixupsVersion
+            var startsOffset = ReadUInt32();
+            Position = dataoff + startsOffset;
+            var segCount = ReadUInt32();
+            var segInfoOffsets = new uint[segCount];
+            for (var i = 0; i < segCount; i++)
+            {
+                segInfoOffsets[i] = ReadUInt32();
+            }
+
+            for (var segIdx = 0; segIdx < segCount; segIdx++)
+            {
+                if (segInfoOffsets[segIdx] == 0)
+                    continue;
+
+                var segInfoPos = dataoff + startsOffset + segInfoOffsets[segIdx];
+                Position = segInfoPos;
+                ReadUInt32(); // size
+                var pageSize = ReadUInt16();
+                var pointerFormat = ReadUInt16();
+                var segmentOffset = ReadUInt64();
+                ReadUInt32(); // maxValidPointer
+                var pageCount = ReadUInt16();
+
+                var pageStarts = new ushort[pageCount];
+                for (var p = 0; p < pageCount; p++)
+                {
+                    pageStarts[p] = ReadUInt16();
+                }
+
+                for (var p = 0; p < pageCount; p++)
+                {
+                    if (pageStarts[p] == 0xFFFF) // DYLD_CHAINED_PTR_START_NONE
+                        continue;
+
+                    var pageOffset = segmentOffset + (ulong)p * pageSize + pageStarts[p];
+                    ResolveChainAtOffset(pageOffset, pointerFormat);
+                }
+            }
+
+            hasChainedFixups = true;
+        }
+
+        private void ResolveChainAtOffset(ulong offset, ushort pointerFormat)
+        {
+            var pos = offset;
+            while (true)
+            {
+                Position = pos;
+                var raw = ReadUInt64();
+                var bind = (raw >> 63) & 1;
+                ulong next;
+                if (bind == 0) // rebase
+                {
+                    ulong resolved;
+                    switch (pointerFormat)
+                    {
+                        case 6: // DYLD_CHAINED_PTR_64_OFFSET
+                        case 3: // DYLD_CHAINED_PTR_64
+                            var target = raw & 0xFFFFFFFFF; // 36 bits
+                            var high8 = (raw >> 36) & 0xFF;
+                            next = (raw >> 51) & 0x7FF;
+                            resolved = vmaddr + ((ulong)high8 << 56) + target;
+                            break;
+                        default:
+                            next = (raw >> 51) & 0x7FF;
+                            resolved = raw;
+                            break;
+                    }
+                    Position = pos;
+                    Write(resolved);
+                }
+                else // bind — leave the symbolic value as-is, just walk the chain
+                {
+                    next = (raw >> 51) & 0x7FF;
+                }
+
+                if (next == 0)
+                    break;
+                pos += next * 4; // stride is 4 bytes for format 6/3
             }
         }
 
