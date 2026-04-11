@@ -25,28 +25,28 @@ namespace Il2CppDumper
     {
         // Compact COD struct sizes
         private const int COD_IMAGE = 20;       // vs std v23 image size 24 (no token)
-        private const int COD_ASSEMBLY = 70;    // vs std v23 72 (customAttributeIndex int→short)
+        private const int COD_ASSEMBLY = 66;    // = 4(imageIdx) + 2(cAI short) + 4(refStart) + 4(refCount) + 52(aname)
         private const int COD_TYPEDEF = 80;     // vs std v23 104
         private const int COD_METHOD = 42;      // vs std v23 56
-        private const int COD_PARAMETER = 10;   // vs std v23 12
-        private const int COD_FIELD = 10;       // vs std v23 12
-        private const int COD_PROPERTY = 12;    // vs std v23 24 (with token)
-        private const int COD_EVENT = 16;       // vs std v23 24
+        private const int COD_PARAMETER = 10;   // vs std v23 16
+        private const int COD_FIELD = 10;       // vs std v23 16
+        private const int COD_PROPERTY = 12;    // vs std v23 24
+        private const int COD_EVENT = 16;       // vs std v23 28
         private const int COD_GENERICCONTAINER = 12; // vs std 16
         private const int COD_FIELDREF = 6;     // vs std 8
         private const int COD_GENERICPARAM = 14;// vs std 16
-        private const int COD_ATTRTYPERANGE = 4;// vs std v23 8 (start/count short)
-        private const int COD_USAGELIST = 6;    // vs std 8 (count short)
+        private const int COD_ATTRTYPERANGE = 4;// vs std v23 8
+        private const int COD_USAGELIST = 6;    // vs std 8
 
         // Standard v23 sizes (after expansion)
         private const int STD_IMAGE = 24;
-        private const int STD_ASSEMBLY = 72;
+        private const int STD_ASSEMBLY = 68;
         private const int STD_TYPEDEF = 104;
         private const int STD_METHOD = 56;
-        private const int STD_PARAMETER = 12;
-        private const int STD_FIELD = 12;
+        private const int STD_PARAMETER = 16;   // v23: nameIdx + token + cAI + typeIdx
+        private const int STD_FIELD = 16;       // v23: nameIdx + typeIdx + cAI + token
         private const int STD_PROPERTY = 24;
-        private const int STD_EVENT = 24;
+        private const int STD_EVENT = 28;       // v23: nameIdx + typeIdx + add + remove + raise + cAI + token
         private const int STD_GENERICCONTAINER = 16;
         private const int STD_FIELDREF = 8;
         private const int STD_GENERICPARAM = 16;
@@ -80,19 +80,24 @@ namespace Il2CppDumper
             uint imagesSize = BitConverter.ToUInt32(raw, 8 + imagesIdx * 8 + 4);
             uint assembliesSize = BitConverter.ToUInt32(raw, 8 + assembliesIdx * 8 + 4);
 
-            // For COD layout, image stride must be 20 and assembly stride 70.
+            // COD detection: images stride = 20, assemblies stride = 66, image count == assembly count.
+            // The trailing assemblies-section bytes may have a few bytes of padding (observed up to ~16
+            // on real samples), so accept if the section is at least imageCnt*66 and the leftover is small.
             if (imagesSize == 0 || assembliesSize == 0) return false;
             if (imagesSize % COD_IMAGE != 0) return false;
-            if (assembliesSize % COD_ASSEMBLY != 0) return false;
             uint imageCnt = imagesSize / COD_IMAGE;
-            uint asmCnt = assembliesSize / COD_ASSEMBLY;
-            if (imageCnt != asmCnt) return false;
+            long needed = (long)imageCnt * COD_ASSEMBLY;
+            if (assembliesSize < needed) return false;
+            long leftover = (long)assembliesSize - needed;
+            if (leftover > 16) return false;
 
-            // Sanity check: a standard v23 image is 24 bytes. If the section also divides
-            // by 24 with the SAME count, we can't tell — but standard v23 image is 24, so
-            // imageCnt_std = imagesSize / 24. If standard count != COD count, COD wins.
-            if (imagesSize % STD_IMAGE == 0 && imagesSize / STD_IMAGE == imageCnt)
-                return false; // Could be standard v23 — don't risk it.
+            // Don't misfire on a standard v23 metadata where images happen to be 20 bytes.
+            // Standard v23 image is 24 bytes (with token), so imagesSize/24 should give a smaller
+            // (or different) count. If both 24 and 20 strides yield consistent layouts, COD wins
+            // only when the standard layout is impossible.
+            if (imagesSize % STD_IMAGE == 0 && assembliesSize % STD_ASSEMBLY == 0
+                && imagesSize / STD_IMAGE == assembliesSize / STD_ASSEMBLY)
+                return false;
 
             return true;
         }
@@ -182,17 +187,19 @@ namespace Il2CppDumper
                 BitConverter.GetBytes(0u).CopyTo(d, COD_IMAGE);        // token (added)
             });
 
-            // ---- Assembly: 70 → 72 (expand customAttributeIndex short → int) ----
+            // ---- Assembly: 66 → 68 (expand customAttributeIndex short → int) ----
+            // COD compact layout (66): imageIdx(4) cAI(2) refStart(4) refCount(4) aname(52)
+            // Std v23 layout    (68):  imageIdx(4) cAI(4) refStart(4) refCount(4) aname(52)
+            // The trailing assemblies-section padding (up to 16 bytes) is intentionally
+            // ignored: ExpandFixed truncates to assembliesSize/COD_ASSEMBLY entries.
             byte[] outAssemblies = ExpandFixed(raw, src[I_ASSEMBLIES], COD_ASSEMBLY, STD_ASSEMBLY, (s, d) =>
             {
-                // Compact:  imageIndex(4)  cAI(2)  refStart(4)  refCount(4)  aname(56)
-                // Standard: imageIndex(4)  cAI(4)  refStart(4)  refCount(4)  aname(56)
                 Buffer.BlockCopy(raw, s + 0, d, 0, 4);                 // imageIndex
                 short cai = BitConverter.ToInt16(raw, s + 4);
-                BitConverter.GetBytes((int)cai).CopyTo(d, 4);          // customAttributeIndex
+                BitConverter.GetBytes((int)cai).CopyTo(d, 4);          // customAttributeIndex (short→int)
                 Buffer.BlockCopy(raw, s + 6, d, 8, 4);                 // referencedAssemblyStart
                 Buffer.BlockCopy(raw, s + 10, d, 12, 4);               // referencedAssemblyCount
-                Buffer.BlockCopy(raw, s + 14, d, 16, 56);              // aname (56 bytes, same layout)
+                Buffer.BlockCopy(raw, s + 14, d, 16, 52);              // aname (52 bytes, identical layout)
             });
 
             // ---- TypeDef: 80 → 104 ----
@@ -328,18 +335,19 @@ namespace Il2CppDumper
                 BitConverter.GetBytes(pCount).CopyTo(d, 54);
             });
 
-            // ---- Parameter: 10 → 12 (customAttributeIndex short → int) ----
-            // Compact: nameIdx(4) cAI(2) typeIdx(4) = 10
-            // Standard v23: nameIdx(4) token(4 — Min=24.1, NOT in v23, so SKIP) cAI(4 Max=24) typeIdx(4)
-            // For v23: nameIdx(4) cAI(4) typeIdx(4) = 12
+            // ---- Parameter: 10 → 16 ----
+            // COD compact (10):    nameIdx(4) cAI(2) typeIdx(4)
+            // Std v23     (16):    nameIdx(4) token(4) cAI(4) typeIdx(4)
+            // (`token` is always present in upstream Il2CppDumper's Il2CppParameterDefinition; v23 has it.)
             byte[] outParameters = ExpandFixed(raw, src[I_PARAMETERS], COD_PARAMETER, STD_PARAMETER, (s, d) =>
             {
                 int nameIdx = BitConverter.ToInt32(raw, s + 0);
                 short cai = BitConverter.ToInt16(raw, s + 4);
                 int typeIdx = BitConverter.ToInt32(raw, s + 6);
                 BitConverter.GetBytes(nameIdx).CopyTo(d, 0);
-                BitConverter.GetBytes((int)cai).CopyTo(d, 4);
-                BitConverter.GetBytes(typeIdx).CopyTo(d, 8);
+                BitConverter.GetBytes(0u).CopyTo(d, 4);                // token (added)
+                BitConverter.GetBytes((int)cai).CopyTo(d, 8);
+                BitConverter.GetBytes(typeIdx).CopyTo(d, 12);
             });
 
             // ---- Field: 10 → 12 ----
@@ -349,7 +357,7 @@ namespace Il2CppDumper
             // Looking at upstream class: nameIdx, typeIdx, [Max=24] cAI, [Min=19] token
             // → for v23: nameIdx(4) typeIdx(4) cAI(4) token(4) = 16 bytes
             // BUT COD only stores 10 bytes — no token. We add token=0.
-            byte[] outFields = ExpandFixed(raw, src[I_FIELDS], COD_FIELD, 16, (s, d) =>
+            byte[] outFields = ExpandFixed(raw, src[I_FIELDS], COD_FIELD, STD_FIELD, (s, d) =>
             {
                 int nameIdx = BitConverter.ToInt32(raw, s + 0);
                 int typeIdx = BitConverter.ToInt32(raw, s + 4);
@@ -383,7 +391,7 @@ namespace Il2CppDumper
             // Standard v23: nameIdx(4) typeIdx(4) add(4) remove(4) raise(4) cAI(4) token(4) = 28
             // Wait let me recompute std: nameIdx(4) typeIdx(4) add(4) remove(4) raise(4) cAI[Max=24](4) token[Min=19](4) = 28 bytes
             // I had STD_EVENT=24 above. Let me use 28.
-            byte[] outEvents = ExpandFixed(raw, src[I_EVENTS], COD_EVENT, 28, (s, d) =>
+            byte[] outEvents = ExpandFixed(raw, src[I_EVENTS], COD_EVENT, STD_EVENT, (s, d) =>
             {
                 int nameIdx = BitConverter.ToInt32(raw, s + 0);
                 int typeIdx = BitConverter.ToInt32(raw, s + 4);

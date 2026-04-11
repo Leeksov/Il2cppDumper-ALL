@@ -1,33 +1,38 @@
-# Il2CppDumper — COPS 1.60.7 / CoD Mobile fork
+# Il2CppDumper — multi-game obfuscation fork
 
-> ⚠️ **This fork supports two obfuscated metadata formats out of the box.**
+> ⚠️ **This fork supports three obfuscated metadata formats out of the box.**
 >
-> | Game | Unity / metadata | Format |
-> |---|---|---|
-> | **Critical Ops 1.60.7** | Unity 6, v31 | Negative version + 31 `(offset, size, count)` triples + compacted structs |
-> | **CoD Mobile** (Garena/Activision) | Unity 2018, v23 | Standard header + hand-packed compacted structs (`int → short`/`ushort`) |
+> | Game | Tested version | Unity / metadata | Format |
+> |---|---|---|---|
+> | **Critical Ops** | **1.60.7** | Unity 6, v31 | Negative version + 31 `(offset, size, count)` triples + compacted structs |
+> | **Call of Duty: Mobile** | **1.0.54** | Unity 2018, v23 | Standard header but every per-element struct hand-packed (`int → short`/`ushort`) |
+> | **Free Fire** | **1.123.1** | Unity 2020, v29 | Standard header + 4-byte junk field (`tien0246`) inserted into `Il2CppMethodDefinition` |
 >
 > The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
 >
-> The Mach-O loader also handles `LC_DYLD_CHAINED_FIXUPS`, which is required for newer iOS binaries that ship with chained pointer rebases instead of classic relocations (CoD Mobile is one of them).
+> The Mach-O loader also handles `LC_DYLD_CHAINED_FIXUPS`, which is required for newer iOS binaries that ship with chained pointer rebases instead of classic relocations (Call of Duty: Mobile is one of them).
 >
-> Pre-built single-file binaries: see `dist/` (`Il2CppDumper-osx-arm64.zip`, `Il2CppDumper-osx-x64.zip`, `Il2CppDumper-win-x64.zip`).
+> Pre-built single-file binaries: see the [Releases](../../releases) page (`Il2CppDumper-osx-arm64.zip`, `Il2CppDumper-osx-x64.zip`, `Il2CppDumper-win-x64.zip`). All three are .NET 8 self-contained — no runtime install needed.
 >
-> ### COPS 1.60.7 — verified
+> ### Critical Ops 1.60.7
 > - Detection: negative metadata version (`-30` → recovered as v31)
 > - Header parse: 31 `(offset, size, count)` triples
 > - Sections decoded: typeDefinitions (76 → 88 bytes), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
 > - Output: ~665 K-line `dump.cs` with **121 841 method RVAs**, **137 dummy DLLs** (Firebase, GoogleMobileAds, UnityEngine.*, …)
 >
-> ### CoD Mobile — supported but unverified
-> - Detection: `version == 23` AND assemblies/images sections divide cleanly by COD compact strides (70 / 20 bytes), AND the implied counts disagree with the standard v23 layout
-> - Sections expanded: typeDefinitions (80 → 104), methods (42 → 56), assemblies (70 → 72), images (20 → 24, +token=0), parameters/fields (10 → 12/16, +token), properties (12 → 24), events (16 → 28), genericContainers (12 → 16, field reorder), genericParameters (14 → 16, owner/name swap), fieldRefs (6 → 8), customAttributeTypeRange (4 → 8), metadataUsageList (6 → 8)
-> - I don't have a CoD Mobile sample on hand to verify end-to-end. Logic is ported from the [`Il2CppDumperCOD` reference fork](https://github.com/itstoshi/Il2CppDumperCOD) — if you hit issues, file an issue with the offending `global-metadata.dat`.
+> ### Call of Duty: Mobile 1.0.54
+> - Detection: `version == 23` AND assemblies/images sections sized for COD compact strides (66 / 20 bytes), AND the standard v23 layout doesn't fit
+> - Sections expanded: typeDefinitions (80 → 104), methods (42 → 56), assemblies (66 → 68), images (20 → 24, +token=0), parameters (10 → 16, +token), fields (10 → 16, +token), properties (12 → 24, +token), events (16 → 28, +token), genericContainers (12 → 16, field reorder), genericParameters (14 → 16, owner/name swap), fieldRefs (6 → 8), customAttributeTypeRange (4 → 8), metadataUsageList (6 → 8)
+> - The Mach-O loader walks `LC_DYLD_CHAINED_FIXUPS` to patch chained pointer rebases on the iOS binary
+>
+> ### Free Fire 1.123.1
+> - Detection: `version == 29` AND `methodsSize == sumMethodCount × 36` (sum derived from each typeDef's `method_count`); standard v29 stride is 32, so the FF stride of 36 is unambiguous
+> - Free Fire's only structural change vs standard v29 is a 4-byte `int tien0246` junk field inserted into `Il2CppMethodDefinition` between `genericContainerIndex` and `token` — the transcoder simply rewrites the methods section, dropping those 4 bytes per entry, and shifts every later section accordingly
 >
 > ### Known limitations
 > - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) auto-skips on COPS — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.
 > - Image `customAttributeCount` on COPS is set to `0` (best-guess), so `DumpAttribute: true` may produce wrong attribute info.
-> - Class names like `O709F50F0B` are an *additional* symbol-scrambling layer applied by the game itself and **cannot** be reversed from metadata alone — that obfuscation lives in the strings section.
+> - Class names like `O709F50F0B` (and similar in other titles) are an *additional* symbol-scrambling layer applied by the game itself and **cannot** be reversed from metadata alone — that obfuscation lives in the strings section.
 >
 > ---
 

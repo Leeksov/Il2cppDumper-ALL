@@ -94,10 +94,11 @@ namespace Il2CppDumper
             {
                 try
                 {
-                    // Detect obfuscated metadata. Two known formats:
-                    //  - COPS / Unity 6: negative version, 31 (offset, size, count) triples
-                    //  - CoD Mobile / Unity 2018 v23: standard header but compacted struct sizes
-                    // Both transcode to a standard layout the unmodified Metadata reader can consume.
+                    // Detect obfuscated metadata. Three known formats:
+                    //  - COPS / Unity 6 v31: negative version + 31 (offset, size, count) triples
+                    //  - CoD Mobile / Unity 2018 v23: standard header but every struct hand-packed
+                    //  - Free Fire / Unity 2020 v29: standard header + 4-byte junk in MethodDefinition
+                    // All three transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
                     if (MetadataObfuscated.IsObfuscated(metaBytes))
                     {
@@ -109,6 +110,12 @@ namespace Il2CppDumper
                     {
                         Console.WriteLine("Detected obfuscated metadata (CoD Mobile / compact v23). Transcoding to standard v23...");
                         metaBytes = MetadataObfuscatedCOD.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    else if (MetadataObfuscatedFF.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected obfuscated metadata (Free Fire / v29 + tien0246 padding). Transcoding to standard v29...");
+                        metaBytes = MetadataObfuscatedFF.Transcode(metaBytes);
                         Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
                     if (Init(il2cppPath, metaBytes, out var metadata, out var il2Cpp))
