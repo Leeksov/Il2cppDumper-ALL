@@ -1,12 +1,13 @@
 # Il2CppDumper — multi-game obfuscation fork
 
-> ⚠️ **This fork supports three obfuscated metadata formats out of the box.**
+> ⚠️ **End-to-end verified on four obfuscated mobile games.**
 >
-> | Game | Tested version | Unity / metadata | Format |
+> | Game | Tested version | Unity / metadata | What this fork does |
 > |---|---|---|---|
-> | **Critical Ops** | **1.60.7** | Unity 6, v31 | Negative version + 31 `(offset, size, count)` triples + compacted structs |
-> | **Call of Duty: Mobile** | **1.0.54** | Unity 2018, v23 | Standard header but every per-element struct hand-packed (`int → short`/`ushort`) |
-> | **Free Fire** | **1.123.1** | Unity 2020, v29 | Standard header + 4-byte junk field (`tien0246`) inserted into `Il2CppMethodDefinition` |
+> | **Critical Ops** | **1.60.7** | Unity 6, v31 | Decodes negative version + 31 `(offset, size, count)` triples + compacted structs |
+> | **Call of Duty: Mobile** | **1.0.54** | Unity 2018, v23 | Expands hand-packed compacted structs (`int → short`/`ushort`) back to standard v23 |
+> | **Free Fire** | **1.123.1** | Unity 2022/v31 (current) or older Unity 2020/v29 | Newer builds use standard v31 (just works); older builds with the `tien0246` 4-byte junk in `Il2CppMethodDefinition` are auto-detected and rewritten |
+> | **Rainbow Six Mobile** | (recent build) | Unity 2022.3 LTS, v31 | Standard metadata layout but extreme name-stripping + malformed custom attributes; the dumper substitutes deterministic placeholders for empty names and falls back to a no-attribute write when Cecil's signature serializer aborts on bad enum values |
 >
 > The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
 >
@@ -17,17 +18,28 @@
 > ### Critical Ops 1.60.7
 > - Detection: negative metadata version (`-30` → recovered as v31)
 > - Header parse: 31 `(offset, size, count)` triples
-> - Sections decoded: typeDefinitions (76 → 88 bytes), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
-> - Output: ~665 K-line `dump.cs` with **121 841 method RVAs**, **137 dummy DLLs** (Firebase, GoogleMobileAds, UnityEngine.*, …)
+> - Sections decoded: typeDefinitions (76 → 88), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
+> - Output: ~665 K-line `dump.cs`, **121 841 method RVAs**, **137 dummy DLLs**
 >
 > ### Call of Duty: Mobile 1.0.54
-> - Detection: `version == 23` AND assemblies/images sections sized for COD compact strides (66 / 20 bytes), AND the standard v23 layout doesn't fit
-> - Sections expanded: typeDefinitions (80 → 104), methods (42 → 56), assemblies (66 → 68), images (20 → 24, +token=0), parameters (10 → 16, +token), fields (10 → 16, +token), properties (12 → 24, +token), events (16 → 28, +token), genericContainers (12 → 16, field reorder), genericParameters (14 → 16, owner/name swap), fieldRefs (6 → 8), customAttributeTypeRange (4 → 8), metadataUsageList (6 → 8)
+> - Detection: `version == 23` AND assemblies/images sections sized for COD compact strides (66 / 20), AND the standard v23 layout doesn't fit
+> - Sections expanded: typeDefinitions (80 → 104), methods (42 → 56), assemblies (66 → 68), images (20 → 24), parameters (10 → 16), fields (10 → 16), properties (12 → 24), events (16 → 28), genericContainers (12 → 16, field reorder), genericParameters (14 → 16, owner/name swap), fieldRefs (6 → 8), customAttributeTypeRange (4 → 8), metadataUsageList (6 → 8)
 > - The Mach-O loader walks `LC_DYLD_CHAINED_FIXUPS` to patch chained pointer rebases on the iOS binary
+> - Output: ~2.27 M-line `dump.cs`, **488 976 method RVAs**, 22 dummy DLLs
 >
 > ### Free Fire 1.123.1
-> - Detection: `version == 29` AND `methodsSize == sumMethodCount × 36` (sum derived from each typeDef's `method_count`); standard v29 stride is 32, so the FF stride of 36 is unambiguous
-> - Free Fire's only structural change vs standard v29 is a 4-byte `int tien0246` junk field inserted into `Il2CppMethodDefinition` between `genericContainerIndex` and `token` — the transcoder simply rewrites the methods section, dropping those 4 bytes per entry, and shifts every later section accordingly
+> - The current Free Fire build ships standard Unity 2022/v31 metadata, so the dumper just runs the standard pipeline on it. Output: ~2.09 M-line `dump.cs`, **389 497 method RVAs**, 75 dummy DLLs.
+> - Older Free Fire builds (Unity 2020 / v29) had a 4-byte `int tien0246` junk field inserted into `Il2CppMethodDefinition` between `genericContainerIndex` and `token` — that path is still detected (`version == 29` + `methodsSize == sumMethodCount × 36`) and rewritten in place.
+>
+> ### Rainbow Six Mobile
+> - Standard v31 metadata header, no transcoding needed.
+> - However, R6M ships extreme name-stripping (most type/method/field/parameter/assembly names point at empty strings) and malformed custom attributes (enum values that overflow their type). Both crash the upstream Il2CppDumper output stage.
+> - This fork:
+>   - Substitutes deterministic placeholders (`_class_<idx>`, `_method_<idx>`, `_field_<idx>`, …) at every `new XxxDefinition(name, …)` site so Mono.Cecil never sees a null/empty name.
+>   - Sanitizes dummy-DLL filenames (control bytes / path separators replaced with `_`, collisions disambiguated with the assembly index) so an obfuscated assembly with garbage bytes in its name still ends up on disk.
+>   - On `Mono.Cecil.ArgumentException` during the assembly write, strips every custom attribute from the assembly tree and retries — the type / method skeleton still ships, just without attribute info.
+>   - Hardens `Il2CppExecutor.GetRGCTXDefinition` and `Il2Cpp.GetMethodPointer` against missing dictionary entries, so a typeDef from an "unknown" image no longer aborts the run.
+> - Output on the test build: ~1.36 M-line `dump.cs`, **12 758 method RVAs**, **278 dummy DLLs** (116 with full custom-attribute data, 162 written without attribute info as a fallback, 4 skipped due to circular type-resolution failures), 36 MB `il2cpp.h`, 30 MB `script.json`.
 >
 > ### Known limitations
 > - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) auto-skips on COPS — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.

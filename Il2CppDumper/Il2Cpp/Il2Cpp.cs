@@ -325,8 +325,17 @@ namespace Il2CppDumper
             if (Version >= 24.2)
             {
                 var methodToken = methodDef.token;
-                var ptrs = codeGenModuleMethodPointers[imageName];
+                // imageName может быть null/пустой в обфусцированных билдах — тогда у нас нет
+                // соответствующей записи в codeGenModuleMethodPointers и возвращаем 0.
+                if (imageName == null || !codeGenModuleMethodPointers.TryGetValue(imageName, out var ptrs))
+                {
+                    return 0;
+                }
                 var methodPointerIndex = methodToken & 0x00FFFFFFu;
+                if (methodPointerIndex == 0 || methodPointerIndex - 1 >= (uint)ptrs.Length)
+                {
+                    return 0;
+                }
                 return ptrs[methodPointerIndex - 1];
             }
             else

@@ -56,9 +56,12 @@ namespace Il2CppDumper
             //创建程序集，同时创建所有类
             foreach (var imageDef in metadata.imageDefs)
             {
-                var imageName = metadata.GetStringFromIndex(imageDef.nameIndex);
+                // imageName и assemblyName иногда пустые в обфусцированных билдах (R6M, COPS, …) —
+                // подменяем на детерминированный placeholder, иначе Mono.Cecil бросает на null/empty.
+                var imageIdx = Array.IndexOf(metadata.imageDefs, imageDef);
+                var imageName = metadata.GetStringSafe(imageDef.nameIndex, $"_image_{imageIdx:X}.dll");
                 var aname = metadata.assemblyDefs[imageDef.assemblyIndex].aname;
-                var assemblyName = metadata.GetStringFromIndex(aname.nameIndex);
+                var assemblyName = metadata.GetStringSafe(aname.nameIndex, $"_assembly_{imageDef.assemblyIndex:X}");
                 Version vers;
                 if (aname.build >= 0)
                 {
@@ -85,7 +88,9 @@ namespace Il2CppDumper
                 {
                     var typeDef = metadata.typeDefs[index];
                     var namespaceName = metadata.GetStringFromIndex(typeDef.namespaceIndex);
-                    var typeName = metadata.GetStringFromIndex(typeDef.nameIndex);
+                    // Some games (R6M, COPS, …) strip names by pointing nameIndex at an empty string.
+                    // Mono.Cecil throws if the type name is null/empty, so substitute a deterministic placeholder.
+                    var typeName = metadata.GetStringSafe(typeDef.nameIndex, $"_class_{index:X}");
                     var typeDefinition = new TypeDefinition(namespaceName, typeName, (TypeAttributes)typeDef.flags);
                     typeDefinitionDic.Add(typeDef, typeDefinition);
                     if (typeDef.declaringTypeIndex == -1)
@@ -161,7 +166,8 @@ namespace Il2CppDumper
             //处理field, method, property等等
             foreach (var imageDef in metadata.imageDefs)
             {
-                var imageName = metadata.GetStringFromIndex(imageDef.nameIndex);
+                var imageIdx2 = Array.IndexOf(metadata.imageDefs, imageDef);
+                var imageName = metadata.GetStringSafe(imageDef.nameIndex, $"_image_{imageIdx2:X}.dll");
                 var typeEnd = imageDef.typeStart + imageDef.typeCount;
                 for (int index = imageDef.typeStart; index < typeEnd; index++)
                 {
@@ -174,7 +180,7 @@ namespace Il2CppDumper
                     {
                         var fieldDef = metadata.fieldDefs[i];
                         var fieldType = il2Cpp.types[fieldDef.typeIndex];
-                        var fieldName = metadata.GetStringFromIndex(fieldDef.nameIndex);
+                        var fieldName = metadata.GetStringSafe(fieldDef.nameIndex, $"_field_{i:X}");
                         var fieldTypeRef = GetTypeReference(typeDefinition, fieldType);
                         var fieldDefinition = new FieldDefinition(fieldName, (FieldAttributes)fieldType.attrs, fieldTypeRef);
                         typeDefinition.Fields.Add(fieldDefinition);
@@ -220,7 +226,7 @@ namespace Il2CppDumper
                     for (var i = typeDef.methodStart; i < methodEnd; ++i)
                     {
                         var methodDef = metadata.methodDefs[i];
-                        var methodName = metadata.GetStringFromIndex(methodDef.nameIndex);
+                        var methodName = metadata.GetStringSafe(methodDef.nameIndex, $"_method_{i:X}");
                         var methodDefinition = new MethodDefinition(methodName, (MethodAttributes)methodDef.flags, typeDefinition.Module.ImportReference(typeSystem.Void))
                         {
                             ImplAttributes = (MethodImplAttributes)methodDef.iflags
@@ -276,7 +282,7 @@ namespace Il2CppDumper
                         for (var j = 0; j < methodDef.parameterCount; ++j)
                         {
                             var parameterDef = metadata.parameterDefs[methodDef.parameterStart + j];
-                            var parameterName = metadata.GetStringFromIndex(parameterDef.nameIndex);
+                            var parameterName = metadata.GetStringSafe(parameterDef.nameIndex, $"_p{j}");
                             var parameterType = il2Cpp.types[parameterDef.typeIndex];
                             var parameterTypeRef = GetTypeReferenceWithByRef(methodDefinition, parameterType);
                             var parameterDefinition = new ParameterDefinition(parameterName, (ParameterAttributes)parameterType.attrs, parameterTypeRef);
@@ -326,7 +332,7 @@ namespace Il2CppDumper
                     for (var i = typeDef.propertyStart; i < propertyEnd; ++i)
                     {
                         var propertyDef = metadata.propertyDefs[i];
-                        var propertyName = metadata.GetStringFromIndex(propertyDef.nameIndex);
+                        var propertyName = metadata.GetStringSafe(propertyDef.nameIndex, $"_property_{i:X}");
                         TypeReference propertyType = null;
                         MethodDefinition GetMethod = null;
                         MethodDefinition SetMethod = null;
@@ -360,7 +366,7 @@ namespace Il2CppDumper
                     for (var i = typeDef.eventStart; i < eventEnd; ++i)
                     {
                         var eventDef = metadata.eventDefs[i];
-                        var eventName = metadata.GetStringFromIndex(eventDef.nameIndex);
+                        var eventName = metadata.GetStringSafe(eventDef.nameIndex, $"_event_{i:X}");
                         var eventType = il2Cpp.types[eventDef.typeIndex];
                         var eventTypeRef = GetTypeReference(typeDefinition, eventType);
                         var eventDefinition = new EventDefinition(eventName, (EventAttributes)eventType.attrs, eventTypeRef);
@@ -655,7 +661,7 @@ namespace Il2CppDumper
         {
             if (!genericParameterDic.TryGetValue(param, out var genericParameter))
             {
-                var genericName = metadata.GetStringFromIndex(param.nameIndex);
+                var genericName = metadata.GetStringSafe(param.nameIndex, $"T{param.num}");
                 genericParameter = new GenericParameter(genericName, iGenericParameterProvider)
                 {
                     Attributes = (GenericParameterAttributes)param.flags

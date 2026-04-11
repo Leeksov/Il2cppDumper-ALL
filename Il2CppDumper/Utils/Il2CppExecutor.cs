@@ -241,7 +241,12 @@ namespace Il2CppDumper
             Il2CppRGCTXDefinition[] collection = null;
             if (il2Cpp.Version >= 24.2)
             {
-                il2Cpp.rgctxsDictionary[imageName].TryGetValue(typeDef.token, out collection);
+                // imageName может быть пустой / неизвестной (обфусцированные билды R6M, COPS),
+                // тогда rgctxsDictionary не содержит ключа — возвращаем пустую коллекцию.
+                if (imageName != null && il2Cpp.rgctxsDictionary.TryGetValue(imageName, out var imageRgctx))
+                {
+                    imageRgctx.TryGetValue(typeDef.token, out collection);
+                }
             }
             else
             {
@@ -259,7 +264,10 @@ namespace Il2CppDumper
             Il2CppRGCTXDefinition[] collection = null;
             if (il2Cpp.Version >= 24.2)
             {
-                il2Cpp.rgctxsDictionary[imageName].TryGetValue(methodDef.token, out collection);
+                if (imageName != null && il2Cpp.rgctxsDictionary.TryGetValue(imageName, out var imageRgctx))
+                {
+                    imageRgctx.TryGetValue(methodDef.token, out collection);
+                }
             }
             else
             {

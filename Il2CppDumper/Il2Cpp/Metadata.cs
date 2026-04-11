@@ -187,6 +187,25 @@ namespace Il2CppDumper
             return result;
         }
 
+        /// <summary>
+        /// Like <see cref="GetStringFromIndex"/> but never returns an empty string.
+        /// Used at sites that pass the result to Mono.Cecil constructors which throw
+        /// on null/empty names — typical when a game (R6M, COPS, etc) strips
+        /// type/method/field/parameter names by pointing nameIndex at an empty
+        /// string in the strings section.
+        /// </summary>
+        public string GetStringSafe(uint index, string fallback)
+        {
+            var s = GetStringFromIndex(index);
+            return string.IsNullOrEmpty(s) ? fallback : s;
+        }
+
+        public string GetStringSafe(int index, string fallback)
+        {
+            if (index < 0) return fallback;
+            return GetStringSafe((uint)index, fallback);
+        }
+
         public int GetCustomAttributeIndex(Il2CppImageDefinition imageDef, int customAttributeIndex, uint token)
         {
             if (Version > 24)

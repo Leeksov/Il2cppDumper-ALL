@@ -948,8 +948,23 @@ namespace Il2CppDumper
 
         private void CreateStructNameDic(Il2CppTypeDefinition typeDef)
         {
-            var typeName = executor.GetTypeDefName(typeDef, true, true);
-            var typeStructName = FixName(typeName);
+            string typeStructName;
+            try
+            {
+                var typeName = executor.GetTypeDefName(typeDef, true, true);
+                typeStructName = FixName(typeName);
+                if (string.IsNullOrEmpty(typeStructName))
+                {
+                    typeStructName = $"_class_{Array.IndexOf(metadata.typeDefs, typeDef):X}";
+                }
+            }
+            catch (Exception)
+            {
+                // GetTypeDefName/GetGenericContainerParams can throw for obfuscated games where
+                // generic-parameter records or referenced strings are missing — substitute a
+                // deterministic placeholder so the rest of the script generator can proceed.
+                typeStructName = $"_class_{Array.IndexOf(metadata.typeDefs, typeDef):X}";
+            }
             var uniqueName = GetUniqueName(typeStructName);
             structNameDic.Add(typeDef, uniqueName);
         }
