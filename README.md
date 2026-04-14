@@ -7,7 +7,7 @@
 > | **Critical Ops** | **1.60.7** | Unity 6, v31 | Decodes negative version + 31 `(offset, size, count)` triples + compacted structs |
 > | **Call of Duty: Mobile** | **1.0.54** | Unity 2018, v23 | Expands hand-packed compacted structs (`int → short`/`ushort`) back to standard v23 |
 > | **Free Fire** | **1.123.1** | Unity 2022/v31 (current) or older Unity 2020/v29 | Newer builds use standard v31 (just works); older builds with the `tien0246` 4-byte junk in `Il2CppMethodDefinition` are auto-detected and rewritten |
-> | **Rainbow Six Mobile** | (recent build) | Unity 2022.3 LTS, v31 | Standard metadata layout but extreme name-stripping + malformed custom attributes; the dumper substitutes deterministic placeholders for empty names and falls back to a no-attribute write when Cecil's signature serializer aborts on bad enum values |
+> | **Rainbow Six Mobile** | **2.0.100** | Unity 2022.3 LTS, v31 | Standard metadata layout but extreme name-stripping + malformed custom attributes; the dumper substitutes deterministic placeholders for empty names and falls back to a no-attribute write when Cecil's signature serializer aborts on bad enum values |
 >
 > The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
 >
@@ -39,7 +39,7 @@
 >   - Sanitizes dummy-DLL filenames (control bytes / path separators replaced with `_`, collisions disambiguated with the assembly index) so an obfuscated assembly with garbage bytes in its name still ends up on disk.
 >   - On `Mono.Cecil.ArgumentException` during the assembly write, strips every custom attribute from the assembly tree and retries — the type / method skeleton still ships, just without attribute info.
 >   - Hardens `Il2CppExecutor.GetRGCTXDefinition` and `Il2Cpp.GetMethodPointer` against missing dictionary entries, so a typeDef from an "unknown" image no longer aborts the run.
-> - Output on the test build: ~1.36 M-line `dump.cs`, **12 758 method RVAs**, **278 dummy DLLs** (116 with full custom-attribute data, 162 written without attribute info as a fallback, 4 skipped due to circular type-resolution failures), 36 MB `il2cpp.h`, 30 MB `script.json`.
+> - Output on Rainbow Six Mobile 2.0.100: ~1.36 M-line `dump.cs`, **12 758 method RVAs**, **278 dummy DLLs** (116 with full custom-attribute data, 162 written without attribute info as a fallback, 4 skipped due to circular type-resolution failures), 36 MB `il2cpp.h`, 30 MB `script.json`.
 >
 > ### Known limitations
 > - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) auto-skips on COPS — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.
