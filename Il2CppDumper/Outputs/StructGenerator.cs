@@ -79,11 +79,20 @@ namespace Il2CppDumper
                 for (int typeIndex = imageDef.typeStart; typeIndex < typeEnd; typeIndex++)
                 {
                     var typeDef = metadata.typeDefs[typeIndex];
-                    AddStruct(typeDef);
+                    try
+                    {
+                        AddStruct(typeDef);
+                    }
+                    catch
+                    {
+                        // obfuscated/compact metadata: skip structs we can't walk,
+                        // script.json still gets method addresses from this typeDef
+                    }
                     var typeName = executor.GetTypeDefName(typeDef, true, true);
                     var methodEnd = typeDef.methodStart + typeDef.method_count;
                     for (var i = typeDef.methodStart; i < methodEnd; ++i)
                     {
+                      try {
                         var methodDef = metadata.methodDefs[i];
                         var methodName = metadata.GetStringFromIndex(methodDef.nameIndex);
                         var methodPointer = il2Cpp.GetMethodPointer(imageName, methodDef);
@@ -224,6 +233,7 @@ namespace Il2CppDumper
                                 }
                             }
                         }
+                      } catch { /* skip unreadable method entry */ }
                     }
                 }
             }
@@ -287,6 +297,7 @@ namespace Il2CppDumper
                                     var va = il2Cpp.MapRTVA(addr);
                                     if (va > 0)
                                     {
+                                        try {
                                         switch ((Il2CppMetadataUsage)usage)
                                         {
                                             case Il2CppMetadataUsage.kIl2CppMetadataUsageInvalid:
@@ -328,6 +339,7 @@ namespace Il2CppDumper
                                                 }
                                                 break;
                                         }
+                                        } catch { /* skip metadata usage we can't resolve */ }
                                         if (il2Cpp.Position != position)
                                         {
                                             il2Cpp.Position = position;
@@ -380,7 +392,14 @@ namespace Il2CppDumper
             for (int i = 0; i < genericClassList.Count; i++)
             {
                 var pointer = genericClassList[i];
-                AddGenericClassStruct(pointer);
+                try
+                {
+                    AddGenericClassStruct(pointer);
+                }
+                catch
+                {
+                    // skip bad generic instance
+                }
             }
             var headerStruct = new StringBuilder();
             foreach (var info in structInfoList)
