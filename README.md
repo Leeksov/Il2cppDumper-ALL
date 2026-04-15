@@ -4,7 +4,7 @@
 >
 > | Game | Tested version | Unity / metadata | What this fork does |
 > |---|---|---|---|
-> | **Critical Ops** | **1.60.7** | Unity 6, v31 | Decodes negative version + 31 `(offset, size, count)` triples + compacted structs |
+> | **Critical Ops** | **1.60.8** | Unity 6, v31 | Decodes negative version + 31 `(offset, size, count)` triples + compacted structs |
 > | **Call of Duty: Mobile** | **1.0.54** | Unity 2018, v23 | Expands hand-packed compacted structs (`int → short`/`ushort`) back to standard v23 |
 > | **Free Fire** | **1.123.1** | Unity 2022/v31 (current) or older Unity 2020/v29 | Newer builds use standard v31 (just works); older builds with the `tien0246` 4-byte junk in `Il2CppMethodDefinition` are auto-detected and rewritten |
 > | **Rainbow Six Mobile** | **2.0.100** | Unity 2022.3 LTS, v31 | Standard metadata layout but extreme name-stripping + malformed custom attributes; the dumper substitutes deterministic placeholders for empty names and falls back to a no-attribute write when Cecil's signature serializer aborts on bad enum values |
@@ -15,7 +15,7 @@
 >
 > Pre-built single-file binaries: see the [Releases](../../releases) page (`Il2CppDumper-osx-arm64.zip`, `Il2CppDumper-osx-x64.zip`, `Il2CppDumper-win-x64.zip`). All three are .NET 8 self-contained — no runtime install needed.
 >
-> ### Critical Ops 1.60.7
+> ### Critical Ops 1.60.8
 > - Detection: negative metadata version (`-30` → recovered as v31)
 > - Header parse: 31 `(offset, size, count)` triples
 > - Sections decoded: typeDefinitions (76 → 88), methods (30 → 36), images (36 → 40), assemblies (68 → 64), fields (10 → 12), parameters (10 → 12), events (22 → 24), stringLiteral (4 → 8)
