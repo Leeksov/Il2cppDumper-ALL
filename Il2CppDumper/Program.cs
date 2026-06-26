@@ -42,6 +42,10 @@ namespace Il2CppDumper
                         {
                             metadataPath = arg;
                         }
+                        else if (MetadataObfuscatedTencent.IsObfuscated(file))
+                        {
+                            metadataPath = arg;
+                        }
                         else
                         {
                             il2cppPath = arg;
@@ -100,10 +104,22 @@ namespace Il2CppDumper
                     //  - Free Fire / Unity 2020 v29: standard header + 4-byte junk in MethodDefinition
                     // All three transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
+                    if (MetadataObfuscatedTencent.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected Tencent ACE encrypted metadata. Decrypting...");
+                        metaBytes = MetadataObfuscatedTencent.Decrypt(metaBytes);
+                        Console.WriteLine($"Decrypted metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
                     if (MetadataObfuscated.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected obfuscated metadata (COPS / Unity 6 triple-header). Transcoding to standard v31...");
                         metaBytes = MetadataObfuscated.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    else if (MetadataObfuscatedCOPS2.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected obfuscated metadata (COPS 2024+ / new triple-header layout). Transcoding to standard v31...");
+                        metaBytes = MetadataObfuscatedCOPS2.Transcode(metaBytes);
                         Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
                     else if (MetadataObfuscatedCOD.IsObfuscated(metaBytes))

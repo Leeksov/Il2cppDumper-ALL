@@ -28,7 +28,12 @@ namespace Il2CppDumper
         {
             if (raw.Length < 384) return false;
             if (BitConverter.ToUInt32(raw, 0) != 0xFAB11BAF) return false;
-            return BitConverter.ToInt32(raw, 4) < 0;
+            if (BitConverter.ToInt32(raw, 4) >= 0) return false;
+            // Distinguish from the newer COPS layout (typeDef at triple[6]).
+            // Original COPS keeps typeDef at triple[18] (per-element size 76).
+            uint sz = BitConverter.ToUInt32(raw, 8 + 18 * 12 + 4);
+            uint cnt = BitConverter.ToUInt32(raw, 8 + 18 * 12 + 8);
+            return cnt > 0 && sz / cnt == 76;
         }
 
         // Standard Unity v31 metadata sections, in order. Section index in the output
