@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -17,6 +18,9 @@ namespace Il2CppDumper
             string il2cppPath = null;
             string metadataPath = null;
             string outputDir = null;
+            // Extra binaries (the game's acert / libtersafe.so) supplied so a NEW
+            // Tencent build's metadata header can be auto-extracted — no code edits.
+            var headerDonors = new List<byte[]>();
 
             if (args.Length == 1)
             {
@@ -26,7 +30,7 @@ namespace Il2CppDumper
                     return;
                 }
             }
-            if (args.Length > 3)
+            if (args.Length > 4)
             {
                 ShowHelp();
                 return;
@@ -46,9 +50,14 @@ namespace Il2CppDumper
                         {
                             metadataPath = arg;
                         }
-                        else
+                        else if (il2cppPath == null)
                         {
                             il2cppPath = arg;
+                        }
+                        else
+                        {
+                            // A second non-metadata binary — treat as a header donor.
+                            headerDonors.Add(file);
                         }
                     }
                     else if (Directory.Exists(arg))
@@ -107,7 +116,7 @@ namespace Il2CppDumper
                     if (MetadataObfuscatedTencent.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected Tencent ACE encrypted metadata. Decrypting...");
-                        metaBytes = MetadataObfuscatedTencent.Decrypt(metaBytes);
+                        metaBytes = MetadataObfuscatedTencent.Decrypt(metaBytes, headerDonors.ToArray());
                         Console.WriteLine($"Decrypted metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
                     if (MetadataObfuscated.IsObfuscated(metaBytes))
@@ -154,7 +163,9 @@ namespace Il2CppDumper
 
         static void ShowHelp()
         {
-            Console.WriteLine($"usage: {AppDomain.CurrentDomain.FriendlyName} <executable-file> <global-metadata> <output-directory>");
+            Console.WriteLine($"usage: {AppDomain.CurrentDomain.FriendlyName} <executable-file> <global-metadata> [acert|libtersafe] <output-directory>");
+            Console.WriteLine("  [acert|libtersafe] is optional — supply it for a NEW Tencent-encrypted build");
+            Console.WriteLine("  so the metadata header can be auto-extracted (iOS: acert, Android: libtersafe.so).");
         }
 
         private static bool Init(string il2cppPath, byte[] metadataBytes, out Metadata metadata, out Il2Cpp il2Cpp)

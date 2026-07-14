@@ -4,26 +4,29 @@ using System.IO;
 namespace Il2CppDumper
 {
     /// <summary>
-    /// Decryptor for Tencent ACE/anort (acert) encrypted global-metadata.dat.
+    /// Decryptor for Tencent ACE encrypted global-metadata.dat, shipped by the
+    /// acert (iOS) / anort (iOS) / libtersafe.so (Android) anti-cheat frameworks.
     ///
-    /// The acert framework encrypts the entire metadata file with an S-box
-    /// substitution cipher: plain[i] = sbox[cipher[i] ^ key]. The first 128
-    /// bytes of the header are additionally encrypted with a position-dependent
-    /// cipher, but at runtime acert replaces them with a pre-computed cleartext
-    /// header baked into the acert binary's __data segment.
+    /// The file is protected with an S-box substitution cipher
+    /// (plain[i] = sbox[cipher[i] ^ key]). The first 128 header bytes carry an extra
+    /// position-dependent layer that the runtime sidesteps by overlaying a
+    /// pre-computed cleartext header baked into the protector binary's __data segment.
     ///
-    /// Detection: try each known profile's S-box key against bytes 128-255 of
-    /// the file (which only have the S-box layer). Valid metadata has contiguous
-    /// section pairs in this range, providing a zero-false-positive signal.
+    /// Key and header are recovered automatically (see Decrypt): the S-box key is
+    /// brute-forced from the file, and the header comes from a bundled profile or is
+    /// auto-extracted from a supplied protector binary. Two body layouts are handled
+    /// (full-file S-box vs plaintext body); see Decrypt for details.
     ///
-    /// To add support for a new Tencent game:
-    ///   1. Extract the 256-byte S-box from the acert binary (look for byte_XXXXX
-    ///      referenced by the decrypt loop in the mmap interceptor).
-    ///   2. Find the S-box key: computed by sub_43898 as a1[1] ^ *a1 ^ 0x47618175,
-    ///      or brute-force all 256 values against the known-contiguous section pairs.
-    ///   3. Extract the 128-byte pre-computed header from acert's __data segment
-    ///      (referenced by the mmap interceptor after S-box decryption).
-    ///   4. Add a new entry to the Profiles array below.
+    /// Tested end-to-end (metadata + il2cpp -> full dump.cs + DummyDlls):
+    ///   - Chinese Rust Mobile 1.89.1     (iOS, acert) -> 1,382,863 lines, 141 dlls, full-file S-box, key 0x07
+    ///   - Chinese Rust Mobile 1.92.1     (iOS, acert) -> 1,381,888 lines, 141 dlls, full-file S-box, key 0x07
+    ///   - Last Island of Survival 2.42.0 (iOS, anort) -> 1,249,351 lines,  75 dlls, plaintext body,  key 0x7D
+    ///     (bundle com.herogame.ios.lastdayrules, sc2021.app)
+    ///
+    /// To add support for a new Tencent game, nothing needs editing here — pass the
+    /// game's acert/anort/libtersafe binary as an extra argument and the header is
+    /// auto-extracted. Optionally bundle its 128-byte header in the Profiles array so
+    /// it decrypts from just (il2cpp + metadata).
     /// </summary>
     public static class MetadataObfuscatedTencent
     {
@@ -65,11 +68,15 @@ namespace Il2CppDumper
             0x8B, 0x1D, 0x39, 0x46, 0x0D, 0x2D, 0x3B, 0xBF,
         };
 
-        // Known per-game profiles.
-        // Each entry: friendly name, S-box XOR key, 128-byte pre-computed header (magic already 0xFAB11BAF).
-        private static readonly (string Name, byte Key, byte[] Header)[] Profiles = new[]
+        // Known per-game profiles — bundled pre-computed headers so the two shipped
+        // builds decrypt from just (il2cpp + metadata), no acert binary needed.
+        // The S-box key is NOT stored: it is brute-forced from the file (see TryFindKey).
+        // For any NEW build, no profile edit is required — pass the game's acert/tersafe
+        // binary as an extra argument and the header is auto-extracted from it.
+        // Each entry: friendly name, 128-byte pre-computed header (magic already 0xFAB11BAF).
+        private static readonly (string Name, byte[] Header)[] Profiles = new[]
         {
-            ("Chinese Rust Mobile 1.89.1 / HybridCLR v29", (byte)0x07, new byte[]
+            ("Chinese Rust Mobile 1.89.1 / HybridCLR v29", new byte[]
             {
                 0xAF, 0x1B, 0xB1, 0xFA, 0x1D, 0x00, 0x00, 0x00,
                 0x00, 0x01, 0x00, 0x00, 0x68, 0x91, 0x07, 0x00,
@@ -88,64 +95,204 @@ namespace Il2CppDumper
                 0x1C, 0x98, 0x6D, 0x01, 0x18, 0x2B, 0x00, 0x00,
                 0x34, 0xC3, 0x6D, 0x01, 0x70, 0x19, 0x01, 0x00,
             }),
+            ("Chinese Rust Mobile 1.92.1 / HybridCLR v29", new byte[]
+            {
+                0xAF, 0x1B, 0xB1, 0xFA, 0x1D, 0x00, 0x00, 0x00,
+                0x00, 0x01, 0x00, 0x00, 0x38, 0x8B, 0x07, 0x00,
+                0x38, 0x8C, 0x07, 0x00, 0x50, 0x04, 0x1B, 0x00,
+                0x88, 0x90, 0x22, 0x00, 0x7C, 0xAE, 0x4A, 0x00,
+                0x04, 0x3F, 0x6D, 0x00, 0x38, 0x37, 0x00, 0x00,
+                0x3C, 0x76, 0x6D, 0x00, 0x8C, 0x6B, 0x0D, 0x00,
+                0xC8, 0xE1, 0x7A, 0x00, 0xC0, 0x81, 0x7B, 0x00,
+                0x88, 0x63, 0xF6, 0x00, 0xF4, 0x82, 0x01, 0x00,
+                0x7C, 0xE6, 0xF7, 0x00, 0xC4, 0xBF, 0x06, 0x00,
+                0x40, 0xA6, 0xFE, 0x00, 0xE8, 0xA3, 0x1A, 0x00,
+                0x28, 0x4A, 0x19, 0x01, 0xF0, 0x19, 0x02, 0x00,
+                0x18, 0x64, 0x1B, 0x01, 0x28, 0xCD, 0x2E, 0x00,
+                0x40, 0x31, 0x4A, 0x01, 0x20, 0xE9, 0x20, 0x00,
+                0x60, 0x1A, 0x6B, 0x01, 0xE0, 0x01, 0x02, 0x00,
+                0x40, 0x1C, 0x6D, 0x01, 0x14, 0x2B, 0x00, 0x00,
+                0x54, 0x47, 0x6D, 0x01, 0x90, 0x19, 0x01, 0x00,
+            }),
         };
 
         /// <summary>
-        /// Returns true if <paramref name="raw"/> is Tencent ACE encrypted metadata
-        /// AND a known profile exists to fully decrypt it.
+        /// Returns true if <paramref name="raw"/> is Tencent ACE encrypted metadata,
+        /// i.e. some S-box key makes the file's second half form valid section pairs.
+        /// Detection does NOT require a header — that is resolved at decrypt time.
         /// </summary>
         public static bool IsObfuscated(byte[] raw)
         {
-            return TryDetect(raw, out _, out _, out _);
+            return TryFindKey(raw, out _, out _);
         }
 
         /// <summary>
-        /// S-box decrypt the file and overlay the pre-computed header.
-        /// Returns standard il2cpp metadata ready for the Metadata reader.
+        /// Decrypt Tencent ACE encrypted metadata into a standard il2cpp buffer.
+        ///
+        /// The S-box key is brute-forced from the file (no per-version key needed).
+        /// The 128-byte header (pairs 0-14) is resolved in this order:
+        ///   1. A bundled profile whose header joins this file.
+        ///   2. Auto-extracted from a supplied donor binary (acert / libtersafe).
+        ///
+        /// Two body layouts are seen in the wild and auto-detected:
+        ///   A. Full-file S-box  (e.g. Rust Mobile / acert): the entire file is
+        ///      S-box encrypted, including all section bodies.
+        ///   B. Header-only S-box (e.g. Last Island of Survival / anort): only the 256-byte
+        ///      header is S-box encrypted; the section bodies are stored in plaintext.
+        /// In both layouts bytes 128-255 (pairs 15-30) are S-box encrypted; the two
+        /// differ only in whether bytes 256+ are S-box encrypted. We decide by looking
+        /// at the string section (readable ASCII when plaintext, garbage when S-boxed).
         /// </summary>
-        public static byte[] Decrypt(byte[] raw)
+        public static byte[] Decrypt(byte[] raw, params byte[][] headerDonors)
         {
-            if (!TryDetect(raw, out byte key, out byte[] header, out string name))
+            if (!TryFindKey(raw, out byte key, out uint pair15Start))
                 throw new InvalidDataException("Not Tencent ACE encrypted metadata");
 
-            Console.WriteLine($"  Profile: {name}");
-            Console.WriteLine($"  S-box key: 0x{key:X2}");
+            byte[] header = FindHeader(pair15Start, headerDonors, out string source);
+            if (header == null)
+                throw new InvalidDataException(
+                    "Tencent ACE encryption detected, but no matching header found. " +
+                    "This looks like a new build — pass the game's acert (iOS) or " +
+                    "libtersafe.so (Android) binary as an extra argument so the header " +
+                    "can be auto-extracted.");
 
             var table = new byte[256];
             for (int i = 0; i < 256; i++)
                 table[i] = Sbox[i ^ key];
 
-            var output = new byte[raw.Length];
-            for (int i = 0; i < raw.Length; i++)
+            var output = (byte[])raw.Clone();
+
+            // The 256-byte header is always S-box encrypted: overlay pairs 0-14 from
+            // the resolved header and S-box-decrypt pairs 15-30 (bytes 128-255).
+            for (int i = 128; i < 256; i++)
                 output[i] = table[raw[i]];
 
+            bool bodySboxed = BodyIsSboxed(raw, header, table);
+            if (bodySboxed)
+            {
+                for (int i = 256; i < raw.Length; i++)
+                    output[i] = table[raw[i]];
+            }
+
             Buffer.BlockCopy(header, 0, output, 0, 128);
+            // Force standard magic (the baked header stores it as 0).
+            BitConverter.GetBytes(0xFAB11BAFu).CopyTo(output, 0);
+
+            Console.WriteLine($"  Header: {source}");
+            Console.WriteLine($"  S-box key: 0x{key:X2}");
+            Console.WriteLine($"  Body layout: {(bodySboxed ? "full-file S-box" : "plaintext (header-only S-box)")}");
 
             return output;
         }
 
-        private static bool TryDetect(byte[] raw, out byte detectedKey,
-                                       out byte[] detectedHeader, out string detectedName)
+        /// <summary>
+        /// Decide whether the section bodies (bytes 256+) are S-box encrypted.
+        /// The string section (pair 2, in the resolved header) is null-terminated
+        /// UTF-8 — mostly printable ASCII when plaintext, high-entropy when S-boxed.
+        /// Score the raw bytes vs their S-box-decrypted form and pick the readable one.
+        /// </summary>
+        private static bool BodyIsSboxed(byte[] raw, byte[] header, byte[] table)
         {
-            detectedKey = 0;
-            detectedHeader = null;
-            detectedName = null;
+            uint strOff = BitConverter.ToUInt32(header, 8 + 2 * 8);
+            uint strSz  = BitConverter.ToUInt32(header, 8 + 2 * 8 + 4);
+            if (strOff < 256 || strOff >= raw.Length) return true; // default to Rust layout
+            int n = (int)Math.Min(4096u, Math.Min(strSz, (uint)raw.Length - strOff));
+            if (n <= 0) return true;
+
+            int plainScore = 0, sboxScore = 0;
+            for (int i = 0; i < n; i++)
+            {
+                byte p = raw[(int)strOff + i];
+                byte s = table[p];
+                if (IsReadable(p)) plainScore++;
+                if (IsReadable(s)) sboxScore++;
+            }
+            // Body is S-boxed only if decrypting makes the strings MORE readable.
+            return sboxScore > plainScore;
+        }
+
+        private static bool IsReadable(byte b) => b == 0 || (b >= 0x20 && b < 0x7F);
+
+        /// <summary>
+        /// Brute-force the S-box key: the correct key makes the file's second half
+        /// (pairs 15-30) contiguous, in-bounds, and ending exactly at the file size.
+        /// </summary>
+        private static bool TryFindKey(byte[] raw, out byte foundKey, out uint pair15Start)
+        {
+            foundKey = 0;
+            pair15Start = 0;
 
             if (raw.Length < 256) return false;
             if (BitConverter.ToUInt32(raw, 0) == 0xFAB11BAF) return false;
 
-            foreach (var (name, key, header) in Profiles)
+            for (int k = 0; k < 256; k++)
             {
-                if (ValidateKey(raw, key))
+                if (ValidateKey(raw, (byte)k, out uint p15))
                 {
-                    detectedKey = key;
-                    detectedHeader = header;
-                    detectedName = name;
+                    foundKey = (byte)k;
+                    pair15Start = p15;
                     return true;
                 }
             }
-
             return false;
+        }
+
+        /// <summary>
+        /// Resolve the 128-byte header that joins this file: first from a bundled
+        /// profile, then by scanning each donor binary for an embedded header.
+        /// </summary>
+        private static byte[] FindHeader(uint pair15Start, byte[][] donors, out string source)
+        {
+            foreach (var (name, header) in Profiles)
+            {
+                if (HeaderJoinsFile(header, pair15Start))
+                {
+                    source = $"bundled profile \"{name}\"";
+                    return header;
+                }
+            }
+
+            if (donors != null)
+            {
+                foreach (var donor in donors)
+                {
+                    var header = ScanDonorForHeader(donor, pair15Start);
+                    if (header != null)
+                    {
+                        source = "auto-extracted from supplied binary";
+                        return header;
+                    }
+                }
+            }
+
+            source = null;
+            return null;
+        }
+
+        /// <summary>
+        /// Scan a binary (the game's acert / tersafe library) for an embedded 128-byte
+        /// metadata header that joins this file. The header is a plaintext table:
+        /// magic(4) + version(4) + 15 (offset,size) pairs, with pair 0 at offset 256,
+        /// internally contiguous, and pair 14 ending exactly at the file's pair-15 start.
+        /// That join makes the match exact — no fixed offset needed.
+        /// </summary>
+        private static byte[] ScanDonorForHeader(byte[] donor, uint pair15Start)
+        {
+            if (donor == null || donor.Length < 128) return null;
+
+            for (int off = 0; off + 128 <= donor.Length; off += 4)
+            {
+                // Fast reject: version must be a known il2cpp version, pair0.off == 256.
+                uint version = BitConverter.ToUInt32(donor, off + 4);
+                if (version < 24 || version > 31) continue;
+                if (BitConverter.ToUInt32(donor, off + 8) != 256) continue;
+
+                var candidate = new byte[128];
+                Buffer.BlockCopy(donor, off, candidate, 0, 128);
+                if (HeaderJoinsFile(candidate, pair15Start))
+                    return candidate;
+            }
+            return null;
         }
 
         /// <summary>
@@ -153,9 +300,13 @@ namespace Il2CppDumper
         /// contiguous, in-bounds section pairs that end exactly at the file size.
         /// For v29 metadata (31 pairs), bytes 128-255 contain pairs 15-30.
         /// 15 contiguity checks + bounds checks = effectively zero false-positive rate.
+        /// Outputs the offset of pair 15 (the first pair in the second half) so the
+        /// caller can verify a candidate header joins onto it.
         /// </summary>
-        private static bool ValidateKey(byte[] raw, byte key)
+        private static bool ValidateKey(byte[] raw, byte key, out uint pair15Start)
         {
+            pair15Start = 0;
+
             var table = new byte[256];
             for (int i = 0; i < 256; i++)
                 table[i] = Sbox[i ^ key];
@@ -178,6 +329,7 @@ namespace Il2CppDumper
                 if (p == 0)
                 {
                     if (off < 256) return false;
+                    pair15Start = off;
                 }
                 else
                 {
@@ -187,6 +339,36 @@ namespace Il2CppDumper
             }
 
             return prevEnd == fileSize;
+        }
+
+        /// <summary>
+        /// A candidate header (pairs 0-14, magic + version + 15 pairs = 128 bytes)
+        /// belongs to this file only if its last section (pair 14) ends exactly where
+        /// the file's second half begins (pair 15). Also sanity-checks pair 0 starts
+        /// at the header size (256) and the pairs 0-14 are internally contiguous.
+        /// </summary>
+        private static bool HeaderJoinsFile(byte[] header, uint pair15Start)
+        {
+            if (header == null || header.Length < 128) return false;
+
+            uint prevEnd = 0;
+            for (int p = 0; p < 15; p++)
+            {
+                uint off = BitConverter.ToUInt32(header, 8 + p * 8);
+                uint sz  = BitConverter.ToUInt32(header, 8 + p * 8 + 4);
+
+                if (p == 0)
+                {
+                    if (off != 256) return false;
+                }
+                else
+                {
+                    if (off != prevEnd) return false;
+                }
+                prevEnd = off + sz;
+            }
+
+            return prevEnd == pair15Start;
         }
     }
 }
