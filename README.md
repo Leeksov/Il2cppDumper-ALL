@@ -1,6 +1,6 @@
 # Il2CppDumper — multi-game obfuscation fork
 
-> ⚠️ **End-to-end verified on six obfuscated mobile games.**
+> ⚠️ **End-to-end verified on nine obfuscated mobile games.**
 >
 > | Game | Tested version | Unity / metadata | What this fork does |
 > |---|---|---|---|
@@ -10,6 +10,9 @@
 > | **Rainbow Six Mobile** | **2.0.100** | Unity 2022.3 LTS, v31 | Standard metadata layout but extreme name-stripping + malformed custom attributes; the dumper substitutes deterministic placeholders for empty names and falls back to a no-attribute write when Cecil's signature serializer aborts on bad enum values |
 > | **Chinese Rust Mobile** | **1.89.1 & 1.92.1** | Unity / HybridCLR v29 | Tencent ACE (acert): S-box cipher over the whole file; key brute-forced, header from bundled profile or auto-extracted from `acert` |
 > | **Last Island of Survival** | **2.42.0** (`com.herogame.ios.lastdayrules`) | Unity / v29 | Tencent ACE (anort): S-box cipher over the header only, plaintext section bodies; auto-detected, header auto-extracted from `anort` |
+> | **CrossFire CN (穿越火线)** | `com.tencent.tmgp.cf` | Unity 2018, v23 | Standard metadata (not encrypted), standard pipeline |
+> | **CrossFire Legends** | **1.0.11** | Unity 2018, v23 | Tencent ACE (anort): S-box header-only, plaintext body; key `0x3B`, header auto-extracted from `anort` |
+> | **CrossFire Legends VN** | `com.vnggames.cfl.crossfirelegends` | Unity 2018, v23 (32 pairs) | Tencent ACE (anort): S-box header-only, plaintext body; key `0x0E`, header auto-extracted from `anort` |
 >
 > The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
 >
@@ -43,6 +46,12 @@
 >   - Hardens `Il2CppExecutor.GetRGCTXDefinition` and `Il2Cpp.GetMethodPointer` against missing dictionary entries, so a typeDef from an "unknown" image no longer aborts the run.
 > - Output on Rainbow Six Mobile 2.0.100: ~1.36 M-line `dump.cs`, **12 758 method RVAs**, **278 dummy DLLs** (116 with full custom-attribute data, 162 written without attribute info as a fallback, 4 skipped due to circular type-resolution failures), 36 MB `il2cpp.h`, 30 MB `script.json`.
 >
+> ### CrossFire (穿越火线 / Legends)
+> - **CrossFire CN** (`com.tencent.tmgp.cf`): standard v23 metadata, no encryption. Output: ~2.16 M-line `dump.cs`, 27 dummy DLLs.
+> - **CrossFire Legends 1.0.11**: Tencent ACE (anort), header-only S-box (key `0x3B`), plaintext body. Output: ~1.93 M-line `dump.cs`, 25 dummy DLLs.
+> - **CrossFire Legends VN** (`com.vnggames.cfl.crossfirelegends`): Tencent ACE (anort), header-only S-box (key `0x0E`), plaintext body, v23 with 32 header pairs (264-byte header). Output: ~1.99 M-line `dump.cs`, 25 dummy DLLs.
+> - CF Legends uses a 264-byte header (32 pairs, v23) instead of the standard 256-byte (31 pairs, v29). The header is auto-extracted from the `anort` donor binary.
+>
 > ### Chinese Rust Mobile & Last Island of Survival (Tencent ACE)
 > - Tencent's anti-cheat (`acert` / `anort` frameworks on iOS, `libtersafe.so` on Android) strips the `0xFAB11BAF` magic and runs the metadata through a 256-byte S-box substitution cipher (`plain[i] = sbox[cipher[i] ^ key]`). The first 128 header bytes carry an extra position-dependent layer that the runtime overlays from a cleartext header baked into the protector binary.
 > - **Detection** brute-forces the S-box key (0–255): the correct key makes the file's second half (section pairs 15–30) contiguous and end exactly at the file size — a zero-false-positive signal. No per-version key needs to be entered.
@@ -52,6 +61,7 @@
 >   - *Header-only S-box* (Last Island of Survival / anort, key `0x7D`) — only the 256-byte header is encrypted; section bodies are plaintext.
 > - Usage for a new build: `Il2CppDumper UnityFramework global-metadata.dat acert output/` (the extra `acert`/`anort`/`libtersafe` arg is optional for the two bundled Rust profiles).
 > - Output: Rust Mobile 1.89.1 → ~1.38 M-line `dump.cs`, 141 dummy DLLs; Rust Mobile 1.92.1 → ~1.38 M-line, 141 dlls; Last Island of Survival 2.42.0 → ~1.25 M-line, 75 dlls.
+> - CrossFire Legends 1.0.11 → ~1.93 M-line, 25 dlls; CrossFire Legends VN → ~1.99 M-line, 25 dlls.
 >
 > ### Known limitations
 > - `GenerateStruct` (the `il2cpp.h` / IDA-script generator) auto-skips on COPS — the genericParameter compact layout (14 bytes) isn't fully reverse-engineered, so the placeholder name index trips it. `dump.cs` and `DummyDll/` are unaffected.

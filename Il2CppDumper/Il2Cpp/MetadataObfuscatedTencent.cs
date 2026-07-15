@@ -22,6 +22,10 @@ namespace Il2CppDumper
     ///   - Chinese Rust Mobile 1.92.1     (iOS, acert) -> 1,381,888 lines, 141 dlls, full-file S-box, key 0x07
     ///   - Last Island of Survival 2.42.0 (iOS, anort) -> 1,249,351 lines,  75 dlls, plaintext body,  key 0x7D
     ///     (bundle com.herogame.ios.lastdayrules, sc2021.app)
+    ///   - CrossFire CN (com.tencent.tmgp.cf)          -> 2,157,368 lines,  27 dlls, not encrypted (standard v23)
+    ///   - CrossFire Legends 1.0.11 (iOS, anort)       -> 1,930,621 lines,  25 dlls, plaintext body,  key 0x3B
+    ///   - CrossFire Legends VN (iOS, anort)            -> 1,993,930 lines,  25 dlls, plaintext body,  key 0x0E
+    ///     (com.vnggames.cfl.crossfirelegends, v23 with 32 header pairs / 264-byte header)
     ///
     /// To add support for a new Tencent game, nothing needs editing here — pass the
     /// game's acert/anort/libtersafe binary as an extra argument and the header is
