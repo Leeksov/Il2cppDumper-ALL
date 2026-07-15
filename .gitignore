@@ -384,3 +384,25 @@ cops/
 cod/
 freefire/
 .DS_Store
+
+# Game binaries, dumps, and IDA databases (too large for git)
+aov/
+cf/
+cfl/
+cfvn/
+hok/
+kgvn/
+ldr/
+smoba/
+rust_cn/dump/
+rust_cn/*.dat
+rust_cn/UnityFramework
+rust_cn/UnityFramework.i64
+rust_cn/acert
+release_build/
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
