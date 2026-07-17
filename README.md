@@ -1,6 +1,6 @@
 # Il2CppDumper — multi-game obfuscation fork
 
-> ⚠️ **End-to-end verified on nine obfuscated mobile games.**
+> ⚠️ **End-to-end verified on ten obfuscated mobile games.**
 >
 > | Game | Tested version | Unity / metadata | What this fork does |
 > |---|---|---|---|
@@ -13,6 +13,7 @@
 > | **CrossFire CN (穿越火线)** | `com.tencent.tmgp.cf` | Unity 2018, v23 | Standard metadata (not encrypted), standard pipeline |
 > | **CrossFire Legends** | **1.0.11** | Unity 2018, v23 | Tencent ACE (anort): S-box header-only, plaintext body; key `0x3B`, header auto-extracted from `anort` |
 > | **CrossFire Legends VN** | `com.vnggames.cfl.crossfirelegends` | Unity 2018, v23 (32 pairs) | Tencent ACE (anort): S-box header-only, plaintext body; key `0x0E`, header auto-extracted from `anort` |
+> | **Oxide: Survival Island** | **1.13.998** (`com.catsbit.oxidesurvivalisland`) | Unity 6000.3.18f1, v31 | Custom two-layer XOR (wrapper + per-section position cipher) over a 59-triple header with compacted, reordered structs; auto-detected via wrapper magic `0x274159DA` and transcoded to standard v31 |
 >
 > The dumper auto-detects which format is in use, transcodes the metadata into a standard layout in memory, and then runs the unmodified Il2CppDumper pipeline on it — so you get a regular `dump.cs` + `DummyDll/` output without any extra tooling. Standard (non-obfuscated) Unity games keep working too.
 >

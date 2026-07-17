@@ -406,3 +406,16 @@ release_build/
 *.id2
 *.nam
 *.til
+
+# Oxide: Survival Island — game binaries, dumps, decrypted metadata (large/proprietary)
+oxide/
+oxide_new/UnityFramework
+oxide_new/*.dat
+oxide_new/output/
+oxide_new/*.zip
+oxide_new/dump.cs
+oxide_new/stringliteral.json
+oxide_new/OXIDE
+oxide_new/TheymesSdk
+oxide_new/Info.plist
+oxide_new/*-decrypted.dat

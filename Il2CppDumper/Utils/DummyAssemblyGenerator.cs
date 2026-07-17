@@ -543,17 +543,34 @@ namespace Il2CppDumper
                     }
                 case Il2CppTypeEnum.IL2CPP_TYPE_VAR:
                     {
-                        if (memberReference is MethodDefinition methodDefinition)
+                        var varParam = executor.GetGenericParameteFromIl2CppType(il2CppType);
+                        var ownerType = memberReference is MethodDefinition md
+                            ? md.DeclaringType
+                            : (TypeDefinition)memberReference;
+                        // Nested/obfuscated types may reference a type generic parameter they
+                        // don't declare (Oxide arity is parsed from the name and can undercount).
+                        // Add placeholders so Cecil resolves. No-op for normal builds.
+                        while (ownerType.GenericParameters.Count <= varParam.num)
                         {
-                            return CreateGenericParameter(executor.GetGenericParameteFromIl2CppType(il2CppType), methodDefinition.DeclaringType);
+                            ownerType.GenericParameters.Add(
+                                new GenericParameter("T" + ownerType.GenericParameters.Count, ownerType));
                         }
-                        var typeDefinition = (TypeDefinition)memberReference;
-                        return CreateGenericParameter(executor.GetGenericParameteFromIl2CppType(il2CppType), typeDefinition);
+                        return ownerType.GenericParameters[varParam.num];
                     }
                 case Il2CppTypeEnum.IL2CPP_TYPE_MVAR:
                     {
                         var methodDefinition = (MethodDefinition)memberReference;
-                        return CreateGenericParameter(executor.GetGenericParameteFromIl2CppType(il2CppType), methodDefinition);
+                        var mvarParam = executor.GetGenericParameteFromIl2CppType(il2CppType);
+                        // Some obfuscated builds (e.g. Oxide) strip method generic containers,
+                        // so the method may not declare this generic parameter. Add placeholders
+                        // as needed so Cecil can resolve the reference. No-op for normal builds
+                        // where the parameter is already declared. DummyDll-only; dump.cs unaffected.
+                        while (methodDefinition.GenericParameters.Count <= mvarParam.num)
+                        {
+                            methodDefinition.GenericParameters.Add(
+                                new GenericParameter("T" + methodDefinition.GenericParameters.Count, methodDefinition));
+                        }
+                        return methodDefinition.GenericParameters[mvarParam.num];
                     }
                 case Il2CppTypeEnum.IL2CPP_TYPE_PTR:
                     {

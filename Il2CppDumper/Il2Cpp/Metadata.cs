@@ -142,7 +142,7 @@ namespace Il2CppDumper
                     {
                         if (Version >= 29)
                         {
-                            dic.Add(attributeDataRanges[i].token, i);
+                            dic[attributeDataRanges[i].token] = i;
                         }
                         else
                         {

@@ -50,6 +50,10 @@ namespace Il2CppDumper
                         {
                             metadataPath = arg;
                         }
+                        else if (MetadataObfuscatedOxide.IsObfuscated(file))
+                        {
+                            metadataPath = arg;
+                        }
                         else if (il2cppPath == null)
                         {
                             il2cppPath = arg;
@@ -118,6 +122,12 @@ namespace Il2CppDumper
                         Console.WriteLine("Detected Tencent ACE encrypted metadata. Decrypting...");
                         metaBytes = MetadataObfuscatedTencent.Decrypt(metaBytes, headerDonors.ToArray());
                         Console.WriteLine($"Decrypted metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    if (MetadataObfuscatedOxide.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected Oxide: Survival Island encrypted metadata. Transcoding to standard v31...");
+                        metaBytes = MetadataObfuscatedOxide.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
                     if (MetadataObfuscated.IsObfuscated(metaBytes))
                     {
