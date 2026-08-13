@@ -419,3 +419,10 @@ oxide_new/OXIDE
 oxide_new/TheymesSdk
 oxide_new/Info.plist
 oxide_new/*-decrypted.dat
+
+# game data / dumps (per-game)
+cops180/
+cops1803/
+oxide1048/
+oxide_v1019/
+rust_cn/

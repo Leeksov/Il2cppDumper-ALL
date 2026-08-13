@@ -135,6 +135,12 @@ namespace Il2CppDumper
                         metaBytes = MetadataObfuscated.Transcode(metaBytes);
                         Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
                     }
+                    else if (MetadataObfuscatedCOPS3.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected obfuscated metadata (COPS 1.80.2 / 2025 triple-header layout). Transcoding to standard v31...");
+                        metaBytes = MetadataObfuscatedCOPS3.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
                     else if (MetadataObfuscatedCOPS2.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected obfuscated metadata (COPS 2024+ / new triple-header layout). Transcoding to standard v31...");
@@ -351,6 +357,7 @@ namespace Il2CppDumper
                 catch (Exception e)
                 {
                     Console.WriteLine($"WARN: dummy dll generation skipped — {e.GetType().Name}: {e.Message}");
+                    Console.WriteLine(e.StackTrace);
                 }
             }
         }

@@ -344,8 +344,10 @@ namespace Il2CppDumper
                         if (propertyDef.set >= 0)
                         {
                             SetMethod = methodDefinitionDic[typeDef.methodStart + propertyDef.set];
-                            propertyType ??= SetMethod.Parameters[0].ParameterType;
+                            if (SetMethod.Parameters.Count > 0)
+                                propertyType ??= SetMethod.Parameters[0].ParameterType;
                         }
+                        propertyType ??= typeSystem.Object;
                         var propertyDefinition = new PropertyDefinition(propertyName, (PropertyAttributes)propertyDef.attrs, propertyType)
                         {
                             GetMethod = GetMethod,
