@@ -117,7 +117,13 @@ namespace Il2CppDumper
                     //  - Free Fire / Unity 2020 v29: standard header + 4-byte junk in MethodDefinition
                     // All three transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
-                    if (MetadataObfuscatedTencent.IsObfuscated(metaBytes))
+                    if (MetadataObfuscatedRustAnort.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected Rust Mobile Global (Tencent anort) encrypted metadata. Decrypting to standard v29...");
+                        metaBytes = MetadataObfuscatedRustAnort.Transcode(metaBytes);
+                        Console.WriteLine($"Decrypted metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
+                    else if (MetadataObfuscatedTencent.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected Tencent ACE encrypted metadata. Decrypting...");
                         metaBytes = MetadataObfuscatedTencent.Decrypt(metaBytes, headerDonors.ToArray());
