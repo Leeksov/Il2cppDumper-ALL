@@ -28,6 +28,7 @@ namespace Il2CppDumper
         private bool fieldOffsetsArePointers;
         protected long metadataUsagesCount;
         public Dictionary<string, Il2CppCodeGenModule> codeGenModules;
+        public Dictionary<int, int> genshinTypeDefToTypesIdx;
         public Dictionary<string, ulong[]> codeGenModuleMethodPointers;
         public Dictionary<string, Dictionary<uint, Il2CppRGCTXDefinition[]>> rgctxsDictionary;
         public bool IsDumped;
@@ -256,6 +257,76 @@ namespace Il2CppDumper
             }
         }
 
+        /// <summary>
+        /// Custom init for Genshin Impact which has no standard CodeRegistration/MetadataRegistration.
+        /// Reads flat arrays directly from known addresses in the binary.
+        /// </summary>
+        public void GenshinInit(
+            ulong methodPointersAddr, int methodPointersCount,
+            ulong typesAddr, int typesCount, int typeStride,
+            ulong genericInstsAddr, int genericInstsCount,
+            ulong invokerPointersAddr, int invokerPointersCount,
+            ulong genericMethodPointersAddr, int genericMethodPointersCount)
+        {
+            // Read flat method pointer table
+            methodPointers = MapVATR<ulong>(methodPointersAddr, methodPointersCount);
+            Console.WriteLine($"  Method pointers: {methodPointersCount} ({methodPointers.Count(p => p != 0)} non-null)");
+
+            // Read flat Il2CppType[] (not Il2CppType**) and build types array
+            types = new Il2CppType[typesCount];
+            for (int i = 0; i < typesCount; i++)
+            {
+                ulong typeAddr = typesAddr + (ulong)(i * typeStride);
+                types[i] = MapVATR<Il2CppType>(typeAddr);
+                types[i].Init(Version);
+                typeDic[typeAddr] = types[i];
+            }
+            Console.WriteLine($"  Types: {typesCount}");
+
+            // Read generic insts (also flat, 16-byte stride)
+            genericInstPointers = new ulong[genericInstsCount];
+            for (int i = 0; i < genericInstsCount; i++)
+                genericInstPointers[i] = genericInstsAddr + (ulong)(i * 16);
+            genericInsts = Array.ConvertAll(genericInstPointers, MapVATR<Il2CppGenericInst>);
+            Console.WriteLine($"  Generic insts: {genericInstsCount}");
+
+            // Read invoker and generic method pointers
+            if (invokerPointersCount > 0)
+                invokerPointers = MapVATR<ulong>(invokerPointersAddr, invokerPointersCount);
+            else
+                invokerPointers = Array.Empty<ulong>();
+
+            if (genericMethodPointersCount > 0)
+                genericMethodPointers = MapVATR<ulong>(genericMethodPointersAddr, genericMethodPointersCount);
+            else
+                genericMethodPointers = Array.Empty<ulong>();
+
+            // Build typeDefIndex -> types[] index mapping for byvalTypeIndex
+            // Genshin's types table has CLASS (0x12) and VALUETYPE (0x11) entries
+            // where data field = typeDefIndex. Build a lookup for byvalType.
+            genshinTypeDefToTypesIdx = new Dictionary<int, int>();
+            for (int i = 0; i < typesCount; i++)
+            {
+                var t = types[i];
+                if (((int)t.type == 0x12 || (int)t.type == 0x11) && (t.attrs & 0xFF) == 0 && t.data.typeHandle < 100_000)
+                {
+                    int tdIdx = (int)t.data.typeHandle;
+                    if (!genshinTypeDefToTypesIdx.ContainsKey(tdIdx))
+                        genshinTypeDefToTypesIdx[tdIdx] = i;
+                }
+            }
+            Console.WriteLine($"  TypeDef->Types mapping: {genshinTypeDefToTypesIdx.Count} entries");
+
+            // Initialize empty collections for fields not available in Genshin's format
+            fieldOffsetsArePointers = false;
+            fieldOffsets = Array.Empty<ulong>();
+            genericMethodTable = Array.Empty<Il2CppGenericMethodFunctionsDefinitions>();
+            methodSpecs = Array.Empty<Il2CppMethodSpec>();
+            codeGenModules = new Dictionary<string, Il2CppCodeGenModule>(StringComparer.Ordinal);
+            codeGenModuleMethodPointers = new Dictionary<string, ulong[]>(StringComparer.Ordinal);
+            rgctxsDictionary = new Dictionary<string, Dictionary<uint, Il2CppRGCTXDefinition[]>>(StringComparer.Ordinal);
+        }
+
         public T MapVATR<T>(ulong addr) where T : new()
         {
             return ReadClass<T>(MapVATR(addr));
@@ -320,23 +391,25 @@ namespace Il2CppDumper
             return type;
         }
 
-        public ulong GetMethodPointer(string imageName, Il2CppMethodDefinition methodDef)
+        public ulong GetMethodPointer(string imageName, Il2CppMethodDefinition methodDef, int genshinMethodIndex = -1)
         {
             if (Version >= 24.2)
             {
                 var methodToken = methodDef.token;
-                // imageName может быть null/пустой в обфусцированных билдах — тогда у нас нет
-                // соответствующей записи в codeGenModuleMethodPointers и возвращаем 0.
-                if (imageName == null || !codeGenModuleMethodPointers.TryGetValue(imageName, out var ptrs))
+                if (imageName != null && codeGenModuleMethodPointers.TryGetValue(imageName, out var ptrs))
                 {
-                    return 0;
+                    var methodPointerIndex = methodToken & 0x00FFFFFFu;
+                    if (methodPointerIndex == 0 || methodPointerIndex - 1 >= (uint)ptrs.Length)
+                        return 0;
+                    return ptrs[methodPointerIndex - 1];
                 }
-                var methodPointerIndex = methodToken & 0x00FFFFFFu;
-                if (methodPointerIndex == 0 || methodPointerIndex - 1 >= (uint)ptrs.Length)
+                // Genshin fallback: use flat methodPointers array with global method index
+                if (methodPointers != null && genshinMethodIndex >= 0)
                 {
-                    return 0;
+                    if (genshinMethodIndex < methodPointers.Length)
+                        return methodPointers[genshinMethodIndex];
                 }
-                return ptrs[methodPointerIndex - 1];
+                return 0;
             }
             else
             {

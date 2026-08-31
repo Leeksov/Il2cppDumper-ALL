@@ -40,9 +40,11 @@ namespace Il2CppDumper
                     var typeEnd = imageDef.typeStart + imageDef.typeCount;
                     for (int typeDefIndex = imageDef.typeStart; typeDefIndex < typeEnd; typeDefIndex++)
                     {
+                      try
+                      {
                         var typeDef = metadata.typeDefs[typeDefIndex];
                         var extends = new List<string>();
-                        if (typeDef.parentIndex >= 0)
+                        if (typeDef.parentIndex >= 0 && typeDef.parentIndex < il2Cpp.types.Length)
                         {
                             var parent = il2Cpp.types[typeDef.parentIndex];
                             var parentName = executor.GetTypeName(parent, false, false);
@@ -51,12 +53,20 @@ namespace Il2CppDumper
                                 extends.Add(parentName);
                             }
                         }
-                        if (typeDef.interfaces_count > 0)
+                        if (typeDef.interfaces_count > 0 && metadata.interfaceIndices != null && metadata.interfaceIndices.Length > 0)
                         {
                             for (int i = 0; i < typeDef.interfaces_count; i++)
                             {
-                                var @interface = il2Cpp.types[metadata.interfaceIndices[typeDef.interfacesStart + i]];
-                                extends.Add(executor.GetTypeName(@interface, false, false));
+                                var ifaceIdx = typeDef.interfacesStart + i;
+                                if (ifaceIdx >= 0 && ifaceIdx < metadata.interfaceIndices.Length)
+                                {
+                                    var typeIdx = metadata.interfaceIndices[ifaceIdx];
+                                    if (typeIdx >= 0 && typeIdx < il2Cpp.types.Length)
+                                    {
+                                        var @interface = il2Cpp.types[typeIdx];
+                                        extends.Add(executor.GetTypeName(@interface, false, false));
+                                    }
+                                }
                             }
                         }
                         writer.Write($"\n// Namespace: {metadata.GetStringFromIndex(typeDef.namespaceIndex)}\n");
@@ -118,7 +128,19 @@ namespace Il2CppDumper
                             for (var i = typeDef.fieldStart; i < fieldEnd; ++i)
                             {
                                 var fieldDef = metadata.fieldDefs[i];
-                                var fieldType = il2Cpp.types[fieldDef.typeIndex];
+                                if (fieldDef.typeIndex < 0 || fieldDef.typeIndex >= il2Cpp.types.Length)
+                                    continue;
+                                Il2CppType fieldType;
+                                string fieldTypeName;
+                                try
+                                {
+                                    fieldType = il2Cpp.types[fieldDef.typeIndex];
+                                    fieldTypeName = executor.GetTypeName(fieldType, false, false);
+                                }
+                                catch
+                                {
+                                    continue;
+                                }
                                 var isStatic = false;
                                 var isConst = false;
                                 if (config.DumpAttribute)
@@ -163,7 +185,7 @@ namespace Il2CppDumper
                                         writer.Write("readonly ");
                                     }
                                 }
-                                writer.Write($"{executor.GetTypeName(fieldType, false, false)} {metadata.GetStringFromIndex(fieldDef.nameIndex)}");
+                                writer.Write($"{fieldTypeName} {metadata.GetStringFromIndex(fieldDef.nameIndex)}");
                                 if (metadata.GetFieldDefaultValueFromIndex(i, out var fieldDefaultValue) && fieldDefaultValue.dataIndex != -1)
                                 {
                                     if (executor.TryGetDefaultValue(fieldDefaultValue.typeIndex, fieldDefaultValue.dataIndex, out var value))
@@ -213,18 +235,39 @@ namespace Il2CppDumper
                                 writer.Write("\t");
                                 if (propertyDef.get >= 0)
                                 {
-                                    var methodDef = metadata.methodDefs[typeDef.methodStart + propertyDef.get];
-                                    writer.Write(GetModifiers(methodDef));
-                                    var propertyType = il2Cpp.types[methodDef.returnType];
-                                    writer.Write($"{executor.GetTypeName(propertyType, false, false)} {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                    var mIdx = typeDef.methodStart + propertyDef.get;
+                                    if (mIdx >= 0 && mIdx < metadata.methodDefs.Length)
+                                    {
+                                        var methodDef = metadata.methodDefs[mIdx];
+                                        writer.Write(GetModifiers(methodDef));
+                                        if (methodDef.returnType >= 0 && methodDef.returnType < il2Cpp.types.Length)
+                                        {
+                                            var propertyType = il2Cpp.types[methodDef.returnType];
+                                            writer.Write($"{executor.GetTypeName(propertyType, false, false)} {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                        }
+                                        else
+                                            writer.Write($"??? {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                    }
                                 }
                                 else if (propertyDef.set >= 0)
                                 {
-                                    var methodDef = metadata.methodDefs[typeDef.methodStart + propertyDef.set];
-                                    writer.Write(GetModifiers(methodDef));
-                                    var parameterDef = metadata.parameterDefs[methodDef.parameterStart];
-                                    var propertyType = il2Cpp.types[parameterDef.typeIndex];
-                                    writer.Write($"{executor.GetTypeName(propertyType, false, false)} {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                    var mIdx = typeDef.methodStart + propertyDef.set;
+                                    if (mIdx >= 0 && mIdx < metadata.methodDefs.Length)
+                                    {
+                                        var methodDef = metadata.methodDefs[mIdx];
+                                        writer.Write(GetModifiers(methodDef));
+                                        if (methodDef.parameterStart >= 0 && methodDef.parameterStart < metadata.parameterDefs.Length)
+                                        {
+                                            var parameterDef = metadata.parameterDefs[methodDef.parameterStart];
+                                            if (parameterDef.typeIndex >= 0 && parameterDef.typeIndex < il2Cpp.types.Length)
+                                            {
+                                                var propertyType = il2Cpp.types[parameterDef.typeIndex];
+                                                writer.Write($"{executor.GetTypeName(propertyType, false, false)} {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                            }
+                                            else
+                                                writer.Write($"??? {metadata.GetStringFromIndex(propertyDef.nameIndex)} {{ ");
+                                        }
+                                    }
                                 }
                                 if (propertyDef.get >= 0)
                                     writer.Write("get; ");
@@ -250,7 +293,7 @@ namespace Il2CppDumper
                                 }
                                 if (config.DumpMethodOffset)
                                 {
-                                    var methodPointer = il2Cpp.GetMethodPointer(imageName, methodDef);
+                                    var methodPointer = il2Cpp.GetMethodPointer(imageName, methodDef, i);
                                     if (!isAbstract && methodPointer > 0)
                                     {
                                         var fixedMethodPointer = il2Cpp.GetRVA(methodPointer);
@@ -268,26 +311,42 @@ namespace Il2CppDumper
                                 }
                                 writer.Write("\t");
                                 writer.Write(GetModifiers(methodDef));
-                                var methodReturnType = il2Cpp.types[methodDef.returnType];
                                 var methodName = metadata.GetStringFromIndex(methodDef.nameIndex);
-                                if (methodDef.genericContainerIndex >= 0)
+                                if (methodDef.genericContainerIndex >= 0 && methodDef.genericContainerIndex < metadata.genericContainers.Length)
                                 {
                                     var genericContainer = metadata.genericContainers[methodDef.genericContainerIndex];
                                     methodName += executor.GetGenericContainerParams(genericContainer);
                                 }
-                                if (methodReturnType.byref == 1)
+                                string returnTypeName = "void";
+                                if (methodDef.returnType >= 0 && methodDef.returnType < il2Cpp.types.Length)
                                 {
-                                    writer.Write("ref ");
+                                    try
+                                    {
+                                        var methodReturnType = il2Cpp.types[methodDef.returnType];
+                                        if (methodReturnType.byref == 1)
+                                            writer.Write("ref ");
+                                        returnTypeName = executor.GetTypeName(methodReturnType, false, false);
+                                    }
+                                    catch { }
                                 }
-                                writer.Write($"{executor.GetTypeName(methodReturnType, false, false)} {methodName}(");
+                                writer.Write($"{returnTypeName} {methodName}(");
                                 var parameterStrs = new List<string>();
                                 for (var j = 0; j < methodDef.parameterCount; ++j)
                                 {
+                                    var paramIdx = methodDef.parameterStart + j;
+                                    if (paramIdx < 0 || paramIdx >= metadata.parameterDefs.Length) break;
                                     var parameterStr = "";
-                                    var parameterDef = metadata.parameterDefs[methodDef.parameterStart + j];
+                                    var parameterDef = metadata.parameterDefs[paramIdx];
                                     var parameterName = metadata.GetStringFromIndex(parameterDef.nameIndex);
+                                    if (parameterDef.typeIndex < 0 || parameterDef.typeIndex >= il2Cpp.types.Length)
+                                    {
+                                        parameterStrs.Add($"object {parameterName}");
+                                        continue;
+                                    }
                                     var parameterType = il2Cpp.types[parameterDef.typeIndex];
-                                    var parameterTypeName = executor.GetTypeName(parameterType, false, false);
+                                    string parameterTypeName;
+                                    try { parameterTypeName = executor.GetTypeName(parameterType, false, false); }
+                                    catch { parameterTypeName = "???"; }
                                     if (parameterType.byref == 1)
                                     {
                                         if ((parameterType.attrs & PARAM_ATTRIBUTE_OUT) != 0 && (parameterType.attrs & PARAM_ATTRIBUTE_IN) == 0)
@@ -383,6 +442,11 @@ namespace Il2CppDumper
                             }
                         }
                         writer.Write("}\n");
+                      }
+                      catch (Exception ex)
+                      {
+                          writer.Write($"/*{ex.GetType().Name}: {ex.Message}*/\n}}\n");
+                      }
                     }
                 }
                 catch (Exception e)
@@ -412,9 +476,11 @@ namespace Il2CppDumper
                     for (var i = 0; i < attributeTypeRange.count; i++)
                     {
                         var typeIndex = metadata.attributeTypes[attributeTypeRange.start + i];
+                        var attrTypeName = (typeIndex >= 0 && typeIndex < il2Cpp.types.Length)
+                            ? executor.GetTypeName(il2Cpp.types[typeIndex], false, false) : "???";
                         sb.AppendFormat("{0}[{1}] // RVA: 0x{2:X} Offset: 0x{3:X} VA: 0x{4:X}\n",
                             padding,
-                            executor.GetTypeName(il2Cpp.types[typeIndex], false, false),
+                            attrTypeName,
                             fixedMethodPointer,
                             il2Cpp.MapVATR(methodPointer),
                             methodPointer);

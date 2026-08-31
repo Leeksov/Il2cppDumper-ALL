@@ -60,6 +60,12 @@ namespace Il2CppDumper
 
         public string GetTypeName(Il2CppType il2CppType, bool addNamespace, bool is_nested)
         {
+            try { return GetTypeNameInner(il2CppType, addNamespace, is_nested); }
+            catch { return "object"; }
+        }
+
+        private string GetTypeNameInner(Il2CppType il2CppType, bool addNamespace, bool is_nested)
+        {
             switch (il2CppType.type)
             {
                 case Il2CppTypeEnum.IL2CPP_TYPE_ARRAY:

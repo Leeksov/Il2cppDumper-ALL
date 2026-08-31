@@ -10,6 +10,7 @@ namespace Il2CppDumper
     class Program
     {
         private static Config config;
+        private static bool isGenshin;
 
         [STAThread]
         static void Main(string[] args)
@@ -51,6 +52,10 @@ namespace Il2CppDumper
                             metadataPath = arg;
                         }
                         else if (MetadataObfuscatedOxide.IsObfuscated(file))
+                        {
+                            metadataPath = arg;
+                        }
+                        else if (MetadataObfuscatedGenshin.IsObfuscated(file))
                         {
                             metadataPath = arg;
                         }
@@ -117,7 +122,43 @@ namespace Il2CppDumper
                     //  - Free Fire / Unity 2020 v29: standard header + 4-byte junk in MethodDefinition
                     // All three transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
-                    if (MetadataObfuscatedRustAnort.IsObfuscated(metaBytes))
+                    if (MetadataObfuscatedGenshin.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected Genshin Impact (miHoYo MHY) encrypted metadata. Transcoding to standard v29...");
+                        // Locate startup-metadata.dat: same directory or CLI arg
+                        byte[] startupBytes = null;
+                        var metaDir = Path.GetDirectoryName(Path.GetFullPath(metadataPath));
+                        var startupPath = Path.Combine(metaDir ?? ".", "startup-metadata.dat");
+                        if (File.Exists(startupPath))
+                        {
+                            startupBytes = File.ReadAllBytes(startupPath);
+                            Console.WriteLine($"  Auto-detected startup-metadata.dat ({startupBytes.Length / 1024} KB)");
+                        }
+                        else
+                        {
+                            // Check header donors for startup-metadata
+                            foreach (var donor in headerDonors)
+                            {
+                                if (donor.Length > 100_000 && donor.Length < 50_000_000
+                                    && BitConverter.ToUInt32(donor, 0) != 0xFAB11BAF
+                                    && !MetadataObfuscatedGenshin.IsObfuscated(donor))
+                                {
+                                    startupBytes = donor;
+                                    Console.WriteLine($"  Using CLI-supplied startup-metadata ({donor.Length / 1024} KB)");
+                                    break;
+                                }
+                            }
+                        }
+                        if (startupBytes == null)
+                        {
+                            Console.WriteLine("ERROR: startup-metadata.dat not found. Place it next to global-metadata.dat or pass as extra argument.");
+                            return;
+                        }
+                        metaBytes = MetadataObfuscatedGenshin.Transcode(metaBytes, startupBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                        isGenshin = true;
+                    }
+                    else if (MetadataObfuscatedRustAnort.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected Rust Mobile Global (Tencent anort) encrypted metadata. Decrypting to standard v29...");
                         metaBytes = MetadataObfuscatedRustAnort.Transcode(metaBytes);
@@ -280,6 +321,43 @@ namespace Il2CppDumper
             Console.WriteLine("Searching...");
             try
             {
+                if (isGenshin)
+                {
+                    Console.WriteLine("Using Genshin custom init (no standard CodeRegistration)...");
+                    il2Cpp.GenshinInit(
+                        methodPointersAddr: 0x1138748B8,
+                        methodPointersCount: 700_050,
+                        typesAddr: 0x113DCC228,
+                        typesCount: 658_061,
+                        typeStride: 16,
+                        genericInstsAddr: 0x113372CA0,
+                        genericInstsCount: 66_796,
+                        invokerPointersAddr: 0x1133106E0,
+                        invokerPointersCount: 50_360,
+                        genericMethodPointersAddr: 0x113271670,
+                        genericMethodPointersCount: 12_518
+                    );
+                    // Patch byvalTypeIndex in transcoded metadata using the binary's type table mapping
+                    if (il2Cpp.genshinTypeDefToTypesIdx != null)
+                    {
+                        var header = metadata.header;
+                        int tdOff = (int)header.typeDefinitionsOffset;
+                        int tdSize = metadata.SizeOf(typeof(Il2CppTypeDefinition));
+                        int tdCount = header.typeDefinitionsSize / tdSize;
+                        int byvalOff = 8; // offset of byvalTypeIndex within Il2CppTypeDefinition (after nameIndex + namespaceIndex)
+                        for (int ti = 0; ti < tdCount; ti++)
+                        {
+                            if (il2Cpp.genshinTypeDefToTypesIdx.TryGetValue(ti, out int typesIdx))
+                            {
+                                int pos = tdOff + ti * tdSize + byvalOff;
+                                BitConverter.GetBytes(typesIdx).CopyTo(metadataBytes, pos);
+                            }
+                        }
+                        Console.WriteLine($"  Patched byvalTypeIndex for {il2Cpp.genshinTypeDefToTypesIdx.Count} types");
+                        metadata = new Metadata(new MemoryStream(metadataBytes));
+                    }
+                    goto dumpPhase;
+                }
                 var flag = il2Cpp.PlusSearch(metadata.methodDefs.Count(x => x.methodIndex >= 0), metadata.typeDefs.Length, metadata.imageDefs.Length);
                 if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
                 {
@@ -308,6 +386,7 @@ namespace Il2CppDumper
                     var metadataRegistration = Convert.ToUInt64(Console.ReadLine(), 16);
                     il2Cpp.Init(codeRegistration, metadataRegistration);
                 }
+                dumpPhase:
                 if (il2Cpp.Version >= 27 && il2Cpp.IsDumped)
                 {
                     var typeDef = metadata.typeDefs[0];
