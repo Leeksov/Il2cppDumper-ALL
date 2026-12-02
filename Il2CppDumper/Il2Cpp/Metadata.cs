@@ -138,8 +138,13 @@ namespace Il2CppDumper
                     var dic = new Dictionary<uint, int>();
                     attributeTypeRangesDic[imageDef] = dic;
                     var end = imageDef.customAttributeStart + imageDef.customAttributeCount;
+                    // Some obfuscated builds (e.g. MLBB) carry customAttribute indices that
+                    // run past the attribute-range table; guard rather than crash.
+                    var rangeLen = Version >= 29 ? (attributeDataRanges?.Length ?? 0) : (attributeTypeRanges?.Length ?? 0);
                     for (int i = imageDef.customAttributeStart; i < end; i++)
                     {
+                        if (i < 0 || i >= rangeLen)
+                            break;
                         if (Version >= 29)
                         {
                             dic[attributeDataRanges[i].token] = i;

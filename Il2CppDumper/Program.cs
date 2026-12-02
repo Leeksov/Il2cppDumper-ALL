@@ -122,6 +122,12 @@ namespace Il2CppDumper
                     //  - Free Fire / Unity 2020 v29: standard header + 4-byte junk in MethodDefinition
                     // All three transcode to a standard layout the unmodified Metadata reader can consume.
                     var metaBytes = File.ReadAllBytes(metadataPath);
+                    if (MetadataObfuscatedMLBB.IsObfuscated(metaBytes))
+                    {
+                        Console.WriteLine("Detected Mobile Legends (Moonton/ByteDance GSDK) metadata (version-spoof 0x400 + 4-byte header shift). Transcoding to standard v29...");
+                        metaBytes = MetadataObfuscatedMLBB.Transcode(metaBytes);
+                        Console.WriteLine($"Transcoded metadata: {metaBytes.Length / 1024 / 1024} MB");
+                    }
                     if (MetadataObfuscatedGenshin.IsObfuscated(metaBytes))
                     {
                         Console.WriteLine("Detected Genshin Impact (miHoYo MHY) encrypted metadata. Transcoding to standard v29...");
