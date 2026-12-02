@@ -32,6 +32,10 @@ namespace Il2CppDumper
         public Dictionary<string, ulong[]> codeGenModuleMethodPointers;
         public Dictionary<string, Dictionary<uint, Il2CppRGCTXDefinition[]>> rgctxsDictionary;
         public bool IsDumped;
+        // MLBB (Moonton/ByteDance) points MetadataRegistration.types at an INLINE
+        // Il2CppType[] blob (16-byte structs on 64-bit) instead of the standard
+        // Il2CppType** pointer array. When set, read types inline.
+        public bool InlineTypes;
 
         public abstract ulong MapVATR(ulong addr);
         public abstract ulong MapRTVA(ulong addr);
@@ -192,13 +196,30 @@ namespace Il2CppDumper
             {
                 fieldOffsets = Array.ConvertAll(MapVATR<uint>(pMetadataRegistration.fieldOffsets, pMetadataRegistration.fieldOffsetsCount), x => (ulong)x);
             }
-            var pTypes = MapVATR<ulong>(pMetadataRegistration.types, pMetadataRegistration.typesCount);
-            types = new Il2CppType[pMetadataRegistration.typesCount];
-            for (var i = 0; i < pMetadataRegistration.typesCount; ++i)
+            if (InlineTypes)
             {
-                types[i] = MapVATR<Il2CppType>(pTypes[i]);
-                types[i].Init(Version);
-                typeDic.Add(pTypes[i], types[i]);
+                // types points to a contiguous Il2CppType[] blob; the "pointer" to each
+                // type is its own VA = base + i * stride (16 on 64-bit, 8 on 32-bit).
+                var typeStride = (ulong)(PointerSize == 8 ? 16 : 8);
+                types = new Il2CppType[pMetadataRegistration.typesCount];
+                for (var i = 0; i < pMetadataRegistration.typesCount; ++i)
+                {
+                    var typeVA = pMetadataRegistration.types + (ulong)i * typeStride;
+                    types[i] = MapVATR<Il2CppType>(typeVA);
+                    types[i].Init(Version);
+                    typeDic[typeVA] = types[i];
+                }
+            }
+            else
+            {
+                var pTypes = MapVATR<ulong>(pMetadataRegistration.types, pMetadataRegistration.typesCount);
+                types = new Il2CppType[pMetadataRegistration.typesCount];
+                for (var i = 0; i < pMetadataRegistration.typesCount; ++i)
+                {
+                    types[i] = MapVATR<Il2CppType>(pTypes[i]);
+                    types[i].Init(Version);
+                    typeDic.Add(pTypes[i], types[i]);
+                }
             }
             if (Version >= 24.2)
             {

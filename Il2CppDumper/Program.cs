@@ -327,6 +327,17 @@ namespace Il2CppDumper
             Console.WriteLine("Searching...");
             try
             {
+                if (MetadataObfuscatedMLBB.Detected && il2Cpp is Macho64)
+                {
+                    Console.WriteLine("Using MLBB registration + inline Il2CppType table (Moonton/ByteDance)...");
+                    il2Cpp.InlineTypes = true;
+                    // MLBB 2.2.23 UnityFramework: il2cpp_codegen_register(code, metadata, opts)
+                    // is emitted at the init stub sub_5DF2B04 (ADRL X0=code, X1=metadata).
+                    // Version is 29.1 (genericAdjustorThunks present; codeGenModules at u64 idx15).
+                    il2Cpp.SetProperties(29.1, metadata.metadataUsagesCount);
+                    il2Cpp.Init(0x75b9040, 0x78107f8);
+                    goto dumpPhase;
+                }
                 if (isGenshin)
                 {
                     Console.WriteLine("Using Genshin custom init (no standard CodeRegistration)...");
